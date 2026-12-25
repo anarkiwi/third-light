@@ -810,7 +810,7 @@ def run(
     ]
     samples = 0
     for _ in range(1 + record):
-        state = ctx.asarray(start, np.float64)
+        state = ctx.asarray(start.copy(), np.float64)
         lengths = ctx.asarray(np.array(np.broadcast_to(length0, designs)), np.float64)
         tape = xp.zeros((TAPE + packed.size, samples, designs))
         outputs = work, inputs, totals, steps, state, lengths, tape

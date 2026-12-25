@@ -70,10 +70,15 @@ def device(func):
 def primitives(compile_):
     """Intrinsics the shared kernel sources call by name, bound to ``compile_``'s target.
 
-    ``numpy.nextafter`` has no CUDA typing, so the device build takes libdevice's.
+    ``numpy.nextafter`` has no CUDA typing and the builtin ``min`` and ``max`` no
+    reliable one, so the device build takes libdevice's.
     """
     if compile_ is device:
         from numba.cuda import libdevice  # pylint: disable=import-outside-toplevel
 
-        return {"nextafter": libdevice.nextafter}
-    return {"nextafter": np.nextafter}
+        return {
+            "nextafter": libdevice.nextafter,
+            "fmin": libdevice.fmin,
+            "fmax": libdevice.fmax,
+        }
+    return {"nextafter": np.nextafter, "fmin": min, "fmax": max}

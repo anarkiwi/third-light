@@ -15,6 +15,7 @@ from thirdlight.control import Driver, Interrupter, PhaseLead
 from thirdlight.machine import Machine
 from thirdlight.solver import batched, kernels
 from thirdlight.solver.batched import (  # pylint: disable=protected-access
+    _SOURCES,
     _edge_time,
     _fire,
     _queue,
@@ -30,7 +31,7 @@ STEP = Machine.from_dict(SPEC).step
 RESERVOIR = {"capacitance": 1.0e-6, "resistance": 0.2}
 TINY = 160
 LONG = 1200
-SOURCES = [f.__name__ for f in batched._SOURCES]  # pylint: disable=protected-access
+SOURCES = [f.__name__ for f in _SOURCES]  # pylint: disable=protected-access
 KERNELS = [f.__name__ for f in kernels._SOURCES]  # pylint: disable=protected-access
 
 
@@ -296,3 +297,9 @@ def test_the_cuda_run_matches_the_cpu_run(monkeypatch):
         mine, theirs = getattr(got, name), getattr(expected, name)
         assert mine.shape == theirs.shape and mine.dtype == theirs.dtype
         assert mine == pytest.approx(theirs)
+
+
+@pytest.mark.parametrize("func", _SOURCES, ids=lambda f: f.__name__)
+def test_no_source_calls_a_builtin_the_device_cannot_type(func):
+    """Numba's CUDA target rejects the builtin extrema, which no CPU run would show."""
+    assert not {"min", "max"} & set(func.__code__.co_names)

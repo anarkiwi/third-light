@@ -161,6 +161,7 @@ segment count a bang reaches at a fine growth step (§3.4d, §3.4e).
 ```sh
 pytest                                   # host
 docker build --target cpu -t tl . && docker run --rm tl
+docker build --target spice -t tl-spice . && docker run --rm tl-spice   # against ngspice
 docker build --target lint -t tl-lint . && docker run --rm tl-lint
 ```
 

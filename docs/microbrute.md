@@ -175,6 +175,12 @@ So the mains currents, the arc length and the 2.0 V setting can all hold at once
 a gate path about twice as slow as assumed and short leads. That is a consistent
 explanation and not a measurement: a higher limit setting would still do as well.
 
+ngspice agrees at 0.2 and 0.4 us with both lead inductances. Its netlist is drawn from
+the component values, with the sense as a transformer and four 1N4148s, and it trips in
+the same three of the four cases, with the peak current within 0.5 % and the arc within
+1 %. That tests the circuit and the switching. The coil's inductances and resonances and
+the arc's growth law go into both.
+
 ## What would settle it
 
 In order of value: the delay from a primary current zero to the bridge output

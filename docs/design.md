@@ -15,7 +15,8 @@ sweeps and optimisation.
 
 Fidelity target: match the existing quasi-static tool chain (JavaTC, tssp,
 acmi) on inductance, capacitance and resonant frequency to about 1 %, match
-SPICE on the lumped circuit to numerical precision, and match published spark
+SPICE on the lumped circuit within what a netlist of real devices adds (§5), and match
+published spark
 length versus power data within the spread of that data.
 
 Out of scope: full-wave 3D Maxwell solves (the coil is electrically small,
@@ -256,6 +257,11 @@ The held voltage lags the current by several cycles, because the diodes charge
 the capacitor through the burden for only part of each half cycle. A current that
 climbs through the setpoint therefore peaks above it, which a bare threshold on
 i_p would miss.
+
+A feedback pulse shorter than the gate delay is dropped, the later crossing
+superseding the command the earlier one left pending. A driver that passed it would
+part from this model where the beat envelope nears zero and the current reverses only
+briefly; loaded by an arc the microBrute's does not.
 
 A trip latches until the next burst. The bridge stops at the next negative-going
 feedback crossing, after the gate delay, which is the clock edge of the usual
@@ -937,7 +943,7 @@ Backend selection: `THIRDLIGHT_BACKEND=cuda|cpu`, default auto.
 
 Dependencies: numpy, scipy, numba, cupy-cuda12x (extra `[cuda]`), xarray,
 pyyaml, matplotlib; optional optuna; dev: pytest, pytest-xdist, pytest-cov,
-black, pylint, PySpice (ngspice) for circuit cross-checks.
+black, pylint; the ngspice executable for circuit cross-checks.
 
 ## 5. Validation suite
 
@@ -958,6 +964,9 @@ black, pylint, PySpice (ngspice) for circuit cross-checks.
 | Sphere surface field | uniform on an isolated sphere, once corrected | 1e-9 rel |
 | Electrode field functional | a direct potential solve at the same modal state | 1e-11 rel |
 | Lumped 4th-order DRSSTC transient | every constant-mode interval against `scipy.integrate.solve_ivp` DOP853 at rtol 1e-13 | 1e-9 rel |
+| Bridge, tank and modes | ngspice at the same gate instants, a split-capacitor half bridge drawn from components, bare and with a held arc | 3e-3 rms, 2e-3 on the peak |
+| Self-oscillation and limiter trip | ngspice, a current transformer into four 1N4148s and a latched stop | 2e-3 on the trip time, 5e-3 on the peak |
+| Burst with a growing arc | ngspice at two gate delays and two lead inductances; the growth law is this model's own, restated | 5e-3 on trip and peak, 1e-2 on the length |
 | Complete energy transfer | de Queiroz integer mode ratios [5]; achievable only when n - m is odd, so (3,2) and (5,4), not (5,3) | 1e-6 of the initial energy |
 | Phase-lead/ZCS behaviour | gate edges on the current zero crossings with no delay; tau = tan(omega t_d)/omega restores them | 5 % of the gate delay |
 | Winding AC resistance | Butterworth's Tables I and II [27] for the uncorrected model | 5e-4 |
@@ -1078,9 +1087,10 @@ black, pylint, PySpice (ngspice) for circuit cross-checks.
    interpolation for close-wound AC resistance. Done; both are documented in
    §3.1a.
 2. Circuit + driver + exponential integrator, SSTC and DRSSTC, SPICE parity.
-   Done, with `solve_ivp` in place of ngspice as the independent reference: it
-   needs no optional native dependency in CI and is checked on every interval
-   rather than on one waveform.
+   Done, against two references. `solve_ivp` integrates the state matrices the
+   network builds, on every interval, which tests the propagators and not the
+   matrices. ngspice runs a netlist drawn from component values, which tests the
+   matrices, the bridge and the driver; it has a CI job of its own.
 3. Streamer load and length dynamics, breakout, spark-length calibration. Done;
    the residuals and what the published data pins are in §3.4a.
 4. Thermal and loss models. Done; the QCW bus ramp and the MIDI interrupter came
@@ -1163,7 +1173,7 @@ black, pylint, PySpice (ngspice) for circuit cross-checks.
 | acmi (Nicholson) | Air-core mutual inductance for concentric windings | method, validation data |
 | MANDK (Denicolai) | Lumped Tesla transformer model plus measured coil | validation data |
 | drsstcd / mrn (de Queiroz) | Multiple-resonance network design and simulation | mode-ratio validation |
-| LTspice / ngspice + PySpice | Lumped circuit reference | validation |
+| ngspice | Lumped circuit reference | validation, §5 |
 | openEMS (Liebig) | EC-FDTD field solver, Python API | optional full-wave cross-check of top-load field |
 | FEMM | 2D axisymmetric FEM, widely used by coilers | optional cross-check |
 | NVIDIA Warp | GPU kernel DSL | evaluated; Numba CUDA chosen for NumPy compatibility and CPU fallback |

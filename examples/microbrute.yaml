@@ -48,7 +48,7 @@ bridge:                     # D: chords of its hot output curves, switching at 4
   full: false
 driver:                     # S sheet 1: current feedback with no phase lead
   lead_angle: 0.0
-  delay: 0.2e-6             # assumed: logic, gate driver, gate transformer and IGBT
+  delay: 0.27e-6            # derived: microbrute_gate.py, typical parts, transformer wound as M p.24
   dead_time: 0.0
   bus: 325.0                # 115 V rms doubled
   limiter:                  # S sheet 2; threshold from M p.37

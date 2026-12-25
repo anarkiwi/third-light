@@ -152,7 +152,8 @@ def test_a_burst_leaves_the_state_the_next_one_carries_over():
 
 @pytest.mark.slow
 def test_the_grown_channel_reads_below_the_published_band_and_flattens_the_law():
-    """The comparison of docs/design.md 3.4e, over a process pool because the points are independent.
+    """The comparison of docs/design.md 3.4e, over a process pool because the points
+    are independent.
 
     Growing the channel geometrically does not reproduce 3.4a's k = 1.2 to 2.1
     in/sqrt(W): the extent of a cluster of dimension 3 is not its own length, so k

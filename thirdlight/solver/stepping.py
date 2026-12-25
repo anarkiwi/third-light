@@ -175,12 +175,12 @@ def _bracket(value, span, sign, halvings=60):
 def _crossing(prop, ends, u, functional, span, sign):
     """First time in [0, span) at which c.x + d leaves the half plane of ``sign``.
 
-    A functional already on the far side because a switch made it discontinuous
-    is due at once. One sitting exactly on its zero is not: a commutation pins the
+    A functional already on the far side because a switch made it discontinuous is
+    due at once. One sitting exactly on its zero is not: a commutation pins the
     primary current there and the new bridge polarity moves it in the admissible
-    direction, so the crossing due is the one it comes back to. Returning that instant as zero would leave the step
-    unable to advance at all. Both ends of the span are supplied, since the
-    caller needs the far one anyway.
+    direction, so the crossing due is the one it comes back to. Returning that
+    instant as zero would leave the step unable to advance at all. Both ends of the
+    span are supplied, since the caller needs the far one anyway.
     """
     x, x_end = ends
     c, d = functional

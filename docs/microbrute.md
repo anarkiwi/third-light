@@ -13,6 +13,22 @@ measurement of its frequency, primary current or arc was found, so the compariso
 are with the maker's claims and with two mains currents noted on the schematic.
 They test whether the model is plausible on this coil and do not validate it.
 
+## Summary
+
+- **Tuning.** From its published dimensions the secondary resonates at 382 kHz and the
+  three-turn primary at 384 kHz, given 0.5 uH of leads. Three turns, where the manual
+  starts, also give the longest arc with the limiter at 2.0 V.
+- **Arc.** 17.5 in at the 2.0 V limit, against a claim of 15 to 20 in.
+- **Pulse width.** With no limit in play the arc stops growing beyond about 60 us while
+  the power keeps rising, as the manual describes.
+- **Disagreement.** With the inputs as assumed, the model trips on every pulse of 30 us or
+  more at 2.0 V and draws 56 W at the highest rate. The schematic notes 380 VA.
+- **Likely reason.** The gate path delay is a guess and matters most. At 0.4 us rather
+  than 0.2, with 0.25 uH leads, the kit does not trip and its arc is 19.7 in. ngspice
+  gives the same result from the same components.
+- **Still open.** A higher limiter setting would explain the currents too. A scope trace of
+  the primary current against the bridge output would tell the two apart.
+
 ## Inputs
 
 | Quantity | Value | Standing | Source |
@@ -154,10 +170,9 @@ The mains and rectifier resistance, the tip radius and the secondary turns stay 
 33 of the 256 designs never trip at the 2.0 V setting. They draw 231 to 429 W, and
 they are the only ones that draw more than 200 W with the limiter in place, so a kit
 that draws the noted 380 VA at that setting is one that does not trip, unless its power
-factor is below about 0.5. 15 of them also
-stay under 380 W and give a limited arc inside the claimed 15 to 20 in. All 33 have a
-gate delay of at least 0.28 us, above the 0.2 us assumed here, and most have short
-leads: a median of 0.27 uH against 0.60 for the rest.
+factor is below about 0.5. 15 of them also stay under 380 W and give a limited arc
+inside the claimed 15 to 20 in. All 33 have a gate delay of at
+least 0.28 us, above the 0.2 us assumed here, and most have short leads: a median of 0.27 uH against 0.60 for the rest.
 
 Those two inputs are enough with everything else as in the file. At 90 us and 100 Hz,
 with the 2.0 V limit:

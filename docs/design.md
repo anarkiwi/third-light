@@ -1135,6 +1135,17 @@ black, pylint; the ngspice executable for circuit cross-checks.
    to 1e-12 against its observables, and every kernel of the device build
    constructs. What is left to the `cuda` job is the PTX compile and the launch,
    since compiling a device call tree needs a driver.
+5c. One analysis on both steppers. The batched stepper carries the limiter, note
+   schedules, the scalar channel, runs that follow on from one another and recorded
+   histories, so the ledger, the operating point and the thermal cycle read either.
+   `simulate` stays as the reference the batch is tested against. Open, in order:
+   `batch.performance`, `batch.spark`, `calibration.sweep` and `calibration.fit` still
+   step one design at a time; `operating_point` and `operating_points` each hold their
+   own settling loop, where the thermal cycle shares one; the target is chosen by
+   whether a GPU is present and not by batch size, and a batch is not split to fit
+   memory; packing diagonalises on the host and dominates a short arc run; designs of
+   unlike shape are refused, not grouped. A tabulated top-node load and a batched grown
+   channel wait for a use.
 6. DBM streamer geometry, acoustics and 3D visualisation. Done; §3.4b, §3.4c,
    §3.4d, §3.4e and §3.7. The channel is grown rather than prescribed, its load
    is the filament electrostatics of the tree and the electrode together rather

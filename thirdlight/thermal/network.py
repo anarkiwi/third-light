@@ -348,7 +348,7 @@ def _retuned(machine, temperature):
     carries, so a rebuild costs one resistance sweep and the assembly.
     """
     net = machine.network
-    primary = float(net.inductances[0, 0])
+    primary = float(net.inductances[0, 0]) - machine.tank.wiring
     return replace(
         machine,
         network=from_modes(
@@ -414,10 +414,11 @@ def equilibrium(
     interrupter = machine.driver.interrupter
     gap = interrupter.period - calibration.span(machine, tail)
     hot = None if guess is None else dict.fromkeys(FEEDBACK, float(guess))
-    length, settled, pairs = 0.0, None, []
+    length, bus, settled, pairs = 0.0, None, None, []
     for _ in range(passes):
         tuned = machine if hot is None else _retuned(machine, hot["coil"])
-        result = calibration.burst(tuned, streamer, length, tail)
+        result = calibration.burst(tuned, streamer, length, tail, bus=bus)
+        bus = calibration.recharge(machine, result, gap)
         junction = None if hot is None else hot["igbt"]
         spans, joules = energies(result, count, junction, interrupter.on_time)
         settled = steady(model, spans, joules, gap, rest)

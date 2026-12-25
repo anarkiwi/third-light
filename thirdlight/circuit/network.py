@@ -21,13 +21,16 @@ class Tank:
 
     ``resistance`` is the whole primary loop, the capacitor's ESR included. A
     ``dissipation_factor`` does not add to it: it says how much of it the
-    capacitor is, so the loss ledger can report the two apart.
+    capacitor is, so the loss ledger can report the two apart. ``wiring`` is the
+    inductance of the leads, in series with the primary but not coupled to the
+    secondary.
     """
 
     capacitance: float
     resistance: float = 0.0
     inductance: float | None = None
     dissipation_factor: float = 0.0
+    wiring: float = 0.0
 
     def esr(self, frequency):
         """Capacitor ESR at ``frequency``, DF/(omega C), part of :attr:`resistance`.
@@ -54,6 +57,11 @@ class Bus:
 
     capacitance: float | None = None
     resistance: float = 0.0
+
+    def recharged(self, voltage, supply, gap):
+        """Reservoir voltage after ``gap`` seconds of charging undisturbed from ``supply``."""
+        decay = math.exp(-gap / (self.resistance * self.capacitance))
+        return supply + (voltage - supply) * decay
 
     def __post_init__(self):
         if self.capacitance is not None and self.resistance <= 0.0:
@@ -230,14 +238,15 @@ def from_modes(
 
     ``modes`` supplies f_m, l_m and c_m, ``coupling`` the k_m to the primary and
     ``quality`` the unloaded modal Q, from which r_m = 2 pi f_m l_m / Q_m.
-    ``tank.inductance`` overrides ``primary_inductance`` when it is not None.
+    ``tank.inductance`` overrides ``primary_inductance`` when it is not None, and
+    ``tank.wiring`` adds to it without coupling to any mode.
     A ``loss_tangent`` is the former dielectric's, effective at the modal
     capacitance, and damps each mode by the series resistance of
     :func:`_dielectric_resistance`.
     """
     count = len(modes)
     l_p = primary_inductance if tank.inductance is None else tank.inductance
-    inductances = np.diag(np.concatenate(([l_p], modes.l_m)))
+    inductances = np.diag(np.concatenate(([l_p + tank.wiring], modes.l_m)))
     mutual = np.asarray(coupling) * np.sqrt(l_p * modes.l_m)
     inductances[0, 1:] = inductances[1:, 0] = mutual
     capacitances = np.concatenate(([tank.capacitance], modes.c_m))

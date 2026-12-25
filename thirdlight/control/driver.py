@@ -14,14 +14,15 @@ import numpy as np
 
 from thirdlight.control.feedback import PhaseLead
 from thirdlight.control.interrupter import Interrupter, Melody
+from thirdlight.control.limiter import Limiter
 
 
 @dataclass(frozen=True)
 class Ramp:
     """Bus-voltage envelope within a burst: a QCW ramp, or a flat DC bus.
 
-    Linear from ``initial`` to ``final`` over ``rise`` seconds measured from the
-    burst start, then held; ``rise = 0`` is a flat bus at ``final``. A ramp from
+    Linear from ``initial`` to ``final`` over ``rise`` seconds from the burst
+    start, then held; ``rise = 0`` is a flat bus at ``final``. A ramp from
     zero does not start a self-oscillating driver: without a step to ring the
     tank the seed pulse only charges it, so ``initial`` carries the pedestal a
     QCW modulator starts from.
@@ -48,7 +49,8 @@ class Driver:
 
     The phase-led feedback signal drives a comparator; its zero crossings command
     the bridge polarity after a fixed propagation delay, with dead time inserted
-    at every reversal. An interrupter gates bursts and a ramp sets the bus.
+    at every reversal. An interrupter gates bursts, a ramp sets the bus and a
+    limiter ends the burst it trips in.
     """
 
     lead: PhaseLead
@@ -57,6 +59,11 @@ class Driver:
     interrupter: Interrupter | Melody | None = None
     ramp: Ramp | None = None
     bus: float = 0.0
+    limiter: Limiter | None = None
+
+    def supply(self, elapsed):
+        """Supply voltage ``elapsed`` seconds after a burst start, held between bursts."""
+        return self.bus if self.ramp is None else float(self.ramp.voltage(elapsed))
 
     def sequencer(self, start=0.0):
         """Gate state machine for this driver, from time ``start``."""
@@ -83,6 +90,7 @@ class GateSequencer:
         self._burst_start = start
         ungated = driver.interrupter is None
         self._enabled = ungated
+        self._tripped = False
         self._gate = 1 if ungated else 0
 
     @property
@@ -119,6 +127,11 @@ class GateSequencer:
         if not self._enabled:
             return
         sign = 1 if sign > 0 else -1
+        if self._tripped and sign < 0:
+            self._enabled = False
+            self._pending.clear()
+            self._pending.append((t + self.driver.delay, 0))
+            return
         if sign == (self._pending[-1][1] if self._pending else self._gate):
             return
         self._pending.clear()
@@ -134,12 +147,25 @@ class GateSequencer:
         """Interrupter edge: seed a positive pulse on enable, force 0 on disable."""
         self._pending.clear()
         self._enabled = bool(on)
+        self._tripped = False
         if on:
             self._burst_start = t
         self._gate = 1 if on else 0
 
+    def overcurrent(self, t):
+        """Limiter over its reference at ``t``: latch the burst off until the next one.
+
+        The bridge stops at the next negative-going crossing, where the current
+        is near zero, or at once while the limiter's blanking still runs.
+        """
+        if not self._enabled:
+            return
+        self._tripped = True
+        if t - self._burst_start < self.driver.limiter.blanking:
+            self._pending.clear()
+            self._enabled = False
+            self._gate = 0
+
     def bus_voltage(self, t):
         """Bus voltage at ``t``, from the ramp measured since the burst start."""
-        if self.driver.ramp is None:
-            return self.driver.bus
-        return float(self.driver.ramp.voltage(t - self._burst_start))
+        return self.driver.supply(t - self._burst_start)

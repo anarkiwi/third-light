@@ -152,7 +152,7 @@ def test_a_burst_leaves_the_state_the_next_one_carries_over():
 
 @pytest.mark.slow
 def test_the_grown_channel_reads_below_the_published_band_and_flattens_the_law():
-    """The measurement of 3.4e, over a process pool because the points are independent.
+    """The comparison of docs/design.md 3.4e, over a process pool because the points are independent.
 
     Growing the channel geometrically does not reproduce 3.4a's k = 1.2 to 2.1
     in/sqrt(W): the extent of a cluster of dimension 3 is not its own length, so k
@@ -171,3 +171,30 @@ def test_the_grown_channel_reads_below_the_published_band_and_flattens_the_law()
     assert np.all(np.diff(coefficient) < 0.0)
     assert coefficient[0] < 2.1 and coefficient[-1] < 1.2
     assert np.polyfit(np.log(power), np.log(length), 1)[0] < 0.30
+
+
+def test_an_operating_point_starts_on_a_charged_bus():
+    """A reservoir too large to sag settles where the stiff bus does."""
+    stiff = small()
+    large = small(bus={"capacitance": 1.0, "resistance": 1e-6})
+    expected = calibration.operating_point(stiff, streamer(stiff))
+    assert calibration.operating_point(large, streamer(large)) == pytest.approx(
+        expected, rel=1e-3
+    )
+
+
+def test_a_sagging_bus_carries_its_charge_between_bursts():
+    """The settled cycle ends its gap at the voltage it began the burst with."""
+    machine = small(bus={"capacitance": 2e-7, "resistance": 100.0})
+    model = streamer(machine, cooling=2e-6)
+    gap = machine.driver.interrupter.period - calibration.span(machine)
+    bus = None
+    for _ in range(30):
+        result = calibration.burst(machine, model, bus=bus)
+        bus = calibration.recharge(machine, result, gap)
+    assert bus == pytest.approx(result.bus_voltage[0], rel=1e-6)
+    assert bus < machine.driver.bus
+    power, _ = calibration.operating_point(machine, model, cycles=30)
+    assert power == pytest.approx(
+        result.input_energy * machine.driver.interrupter.frequency, rel=1e-2
+    )

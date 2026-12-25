@@ -4,7 +4,7 @@
 eigendecomposition of every switch state, the two state-matrix rows the
 comparator and the commutation test read, and a table of driver scalars -- and
 :func:`run` steps them with no Python in the interval loop. The model is that of
-:func:`~thirdlight.solver.stepping.simulate` less the streamer, the top-node load
+:func:`~thirdlight.solver.stepping.simulate` less a grown channel, the top-node load
 and the history, and takes burst edges from a table laid out per design. See §3.3 of
 docs/design.md.
 

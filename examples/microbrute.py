@@ -79,7 +79,9 @@ def study(name, spec, workers):
     machines = gateburner.map(Machine.from_dict, variants, **pool)
     table = pd.concat([pd.DataFrame(points), observe(machines)], axis=1)
     if name == "mains":
-        table["junction_c"] = gateburner.map(junction, machines, **pool)
+        table["junction_c"] = gateburner.map(
+            gateburner.Stage(junction, precision="double"), machines, **pool
+        )
     return table
 
 

@@ -158,7 +158,7 @@ def sweep(spec, axes, observe=observables, product=True, workers=None):
     points, variants = zip(*expand(spec, axes, product))
     if workers is not None and workers > 1:
         rows = gateburner.map(
-            partial(evaluate, observe=observe),
+            gateburner.Stage(partial(evaluate, observe=observe), precision="double"),
             variants,
             workers=workers,
             initializer=numba.set_num_threads,

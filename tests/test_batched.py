@@ -223,7 +223,7 @@ def test_an_arc_matches_the_reference_stepper(bus):
         x0[-1] = 340.0
     out = compare(machines, 120, x0=x0, arcs=arcs)
     assert out.peak_length[1] == 0.0
-    assert np.all(out.peak_length[[0, 2, 3]] > 5.0 * arcs[0].minimum)
+    assert all(arcs[d].level(out.peak_length[d]) > 50 for d in (0, 2, 3))
     assert out.length[2] < 0.5 * out.peak_length[2]
     assert np.isfinite(out.trip[3])
 

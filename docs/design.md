@@ -33,7 +33,7 @@ detailed plasma chemistry.
 | Secondary dynamics | N-section coupled L/C ladder from the matrices above; modal reduction to M eigenmodes for time domain; full ladder for voltage-profile studies | tssp [3], Voitkāns [7], Denicolai [1] |
 | Primary circuit + bridge | Half/full bridge as piecewise-linear switch states; Vce(sat) = V0 + r·I; body/anti-parallel diode; dead time; DC bus C with rectifier ripple | Denicolai [1], de Queiroz [5], [6] |
 | Driver/control | Primary current transformer feedback, phase-lead (UD2.x style), comparator + gate delay, interrupter (pulse width, PRF, MIDI note → PRF), QCW bus ramp or phase-shift modulation | Ward [12], Loneoceans [13], Kaizer [14], Burnett [15] |
-| Streamer load | Fritz lumped model: R_s ≈ 220 kΩ in series with ~1–2 pF per foot of streamer, length ℓ(t) evolves with top voltage and per-bang energy; QCW channel persistence | Fritz [8], Freau law [16] |
+| Streamer load | Lumped R_s in series with C_s(ℓ): Ward's 50 kΩ with 5 pF per 40 in by default, Fritz's 220 kΩ with 1 pF/ft before it; length ℓ(t) evolves with top voltage and per-bang energy; QCW channel persistence | Fritz [8], Freau law [16] |
 | Breakout/corona | Surface field from the MoM solve; onset via Peek-type critical field with surface factor | Peek [17] |
 | Streamer geometry (phase 6) | Dielectric breakdown model, growth probability ∝ φ^η, fast Laplacian growth on GPU; segment charges feed back into C matrix | NPW [18], Kim et al. [19] |
 | Semiconductor thermal | E_on(I,Tj), E_off(I,Tj), E_rr polynomial fits from datasheet; conduction ∫Vce·I dt; Foster or Cauer rungs from junction to case to sink to ambient, exact-exponential between bursts | [20], [21] |
@@ -374,7 +374,7 @@ of that voltage over the gradient E ℓ the channel needs to sustain itself, and
 decays with a channel-cooling time constant, so the PRF dependence is what the
 duty cycle leaves rather than a parameter of its own. Both regimes of (|v| − Eℓ)+
 are linear, so a step is one exponential rather than a sub-stepped integration.
-The load is Fritz R_s + C_s(ℓ) on the top node, carried as a state of the
+The load is R_s + C_s(ℓ) on the top node (§3.4a), carried as a state of the
 piecewise-linear system rather than as an injection, for the reasons in §3.2.
 Phase 6 replaces the ℓ scalar with the DBM tree and derives C_s from segment
 charges.
@@ -396,33 +396,48 @@ band are the ones nearest that limit.
 Within one coil the law is steeper than √P. Ward's DRSSTC-0.5 table [12], the one
 published set that varies power at fixed geometry over a useful range, runs
 0.254 m at 33 W to 0.457 m at 180 W: an exponent of 0.341, with k falling 1.74 to
-1.34. This model's sweep of the example machine predicts 0.270, and its own k
-falls 2.03 to 1.19 over 194 W to 2.0 kW, so every point from 194 W to 1.3 kW lies
-inside the published band, and the 2.0 kW point lies just under it at a spark 2.7
-times the winding length, where a real coil of that size would be racing. Nothing
+1.34. This model's sweep of the example machine predicts 0.271, and its own k
+falls 2.28 to 1.38 over 180 W to 1.6 kW. The points from 450 W up lie inside the
+published band, the one at 270 W on its upper edge and the one at 180 W a tenth
+above it, so the model's sparks are on the long side at low power. Nothing
 in the length dynamics puts that exponent there: it comes out of the circuit,
 where the channel's own loading holds the top voltage back as the bus rises.
 
 The two constants §3.4 nominates as the fitted ones are not the ones that matter.
 A DRSSTC bang is long enough for the channel to reach the length its top voltage
 sustains, so the model is ceiling limited at V/E: raising the growth gain 7.5x
-moves the settled length by 5 %, quadrupling the cooling time moves it by 4 %,
+moves the settled length by 9 %, quadrupling the cooling time moves it by 4 %,
 and a least-squares fit against the band pushes both to their bounds without
 improving the residual. Both are therefore set at their physical scales — the
 gain at a channel velocity of 2.8e5 m/s at 700 kV, inside the published leader
 range, the cooling time at the channel's own 0.5 ms — and the constant that sets
 the answer is the sustaining gradient, which is not fitted. At the 5 kV/cm of a
-cold positive streamer the model runs a factor of two short of every measured
-coil; at the 1.5 to 3 kV/cm coilers measure across long Tesla sparks, whose
+cold positive streamer the model falls below the published band; at the 1.5 to 3 kV/cm coilers measure across long Tesla sparks, whose
 channels are thermalised leaders rather than cold streamers, it lands in the
 band. 2 kV/cm is the value used.
 
-One double count is known and left standing: Fritz's 220 kΩ is the channel's own
+One double count is known and left standing: R_s is the channel's own
 resistance, so i R_s already accounts for part of the gradient along it and the
-E ℓ term accounts for it again. At the operating point the two are comparable,
-which is one reason the gradient that lands in the band sits below the cold
-streamer value. Phase 6 removes the question by growing the channel
-geometrically instead.
+E ℓ term accounts for it again. At the operating point i R_s is about a quarter of
+the top voltage. Phase 6 removes the question by growing the channel geometrically
+instead.
+
+The load itself is the least certain input. What is published, as a series pair:
+
+| Source | Basis | R, kΩ | C, pF/m |
+|---|---|---|---|
+| Fritz [8] | a rule of thumb, no measurement given | 220 | 3.3 |
+| Ward [29], short bursts, 40 in | a circuit model matched to measured primary current, secondary current and top voltage | 50 | 4.9 |
+| Ward [29], QCW, 6 ft, the same coil | as above | 20 | 9.8 |
+| Loneoceans [30], a wire in place of the arc | measured detuning, on three coils | | 4.6–6.7 |
+| "Uspring" [31], 2.5 ft | inferred from coil currents at the end of a 200 µs burst | 64 | 17–20 |
+| "Uspring" [29], 80 cm | current measured at the breakout, at the peak of a 600 µs burst | 28 | 34 |
+
+The default is Ward's short-burst pair, taken together: it is fitted to measurements
+of a coil, its capacitance agrees with the wires, and its bursts are the kind the
+model is used for. The spread of the table is real, since the load grows as a burst
+goes on, and a pair of constants cannot follow it. These are forum and builders'
+pages, one coil each, without stated uncertainty.
 
 ### 3.4b Filament electrostatics of the discharge tree
 
@@ -451,9 +466,9 @@ Holding every ring and every segment at unit potential — the tree is an
 equipotential for the electrostatic problem, the drop along it being the
 reduction below — the total charge is the loaded system's capacitance, and the
 channel's contribution is what it adds, C(rings + tree) − C(rings). That is what
-replaces Fritz's 1 pF/ft, a per-unit-length constant that knows nothing about
-the electrode the channel hangs off; a 1 m channel on the example toroid comes
-out at twice it.
+replaces a per-unit-length constant that knows nothing about the electrode the
+channel hangs off; a 1 m channel on the example toroid comes out at twice Fritz's
+1 pF/ft.
 
 The resistance comes from the same charges rather than from a lumped 220 kΩ.
 Segment k has R_k = ρ L_k / A over the channel cross section and carries the
@@ -550,7 +565,7 @@ same things about a state it does not own: `initial` makes the state, `advance`
 carries it over one interval, `level` quantises it, `capacitance_at` and
 `resistance_at` size the branch of that level, and `extent` is the scalar spark
 length the result records. The scalar model answers all six about a float and
-its own constants -- `resistance_at` returns Fritz's 220 kΩ at any level -- so a
+its own constants -- `resistance_at` returns one resistance at any level -- so a
 run driven by it is bit for bit the run it was before, which §5 pins against the
 model's own methods rather than against recorded numbers. What the branch was
 built at is now recorded per sample beside its capacitance, since a grown
@@ -565,7 +580,7 @@ steps, so the mean rate is the velocity rather than the velocity quantised down
 to whole segments per step; a step that stalls is field limited rather than clock
 limited, and drops the remainder instead of spending it on the step after.
 
-The resistive drop is what this buys. §3.4a's double count -- Fritz's 220 kΩ
+The resistive drop is what this buys. §3.4a's double count -- a lumped resistance
 carrying part of the channel gradient that the E ℓ term charges again -- is
 retired by there being no E ℓ term: growth stops where the tip field falls below
 the critical propagation field, and for that to bite mid-burst the tip potential
@@ -620,11 +635,11 @@ for by the stages it does not have to build.
 the same three bus points on the same example machine the grown channel settles
 at 0.45, 0.52 and 0.58 m for 207 W, 570 W and 1.23 kW -- k = 1.23, 0.85 and
 0.65 in/√W, against the published 1.2 to 2.1 [12], [13], [14] and against the
-scalar model's own 2.03, 1.65 and 1.31 at the same buses. Only the lowest-power
+scalar model's own 2.28, 1.91 and 1.53 at the same buses. Only the lowest-power
 point is inside the band, and the seed does not explain the distance to it: over
 three seeds the three points read 1.23-1.34, 0.75-0.97 and 0.57-0.65. The
 within-coil exponent is 0.00 to 0.14 over those seeds against Ward's 0.341 and
-the scalar model's 0.270. The grown channel reproduces the published data worse
+the scalar model's 0.271. The grown channel reproduces the published data worse
 than the scalar one on both counts, so the scalar model stays the default;
 both remain usable and swept alike, `Machine.streamer` and `Machine.channel`
 through one `batch.spark`.
@@ -715,7 +730,7 @@ of §5 already validates.
 
 One term of that ledger is not a trapezoid. The channel is a series R-C branch
 whose R C falls below the step while the channel is short -- a grown channel's
-resistance falls with its own length where Fritz's constant did not -- so the
+resistance falls with its own length where a lumped constant does not -- so the
 relaxation that follows a change of branch is faster than a step, and a
 trapezoid of its power over-counts that relaxation by 2 dt / R C, which at a
 level change is the whole of the energy: on a driven tree channel it leaves 2.0 %
@@ -1219,3 +1234,6 @@ black, pylint; the ngspice executable for circuit cross-checks.
 26. JavaTC. http://www.classictesla.com/java/javatc.html ; TeslaMap. https://www.teslamap.com/
 27. S. Butterworth, "Effective Resistance of Inductance Coils at Radio Frequency," *Experimental Wireless & The Wireless Engineer*, Apr./May 1926 (eq. 21, Tables I, II and IV). https://www.g6yb.com/g3ynh/zdocs/refs/
 28. E. B. Rosa, "The Self and Mutual Inductances of Linear Conductors," *Bulletin of the Bureau of Standards* 4(2), 301-344, 1908 (geometric mean distances, §§2-3). https://nvlpubs.nist.gov/nistpubs/bulletin/04/nbsbulletinv4n2p301_A2b.pdf
+29. "An arc measurement," 4hv.org forum, 2013: "Uspring" on currents measured inside the top load (p. 1), S. Ward on series loads matched to a coil in short bursts and QCW (p. 3, correcting p. 2). https://web.archive.org/web/20240121073917/https://4hv.org/e107_plugins/forum/forum_viewtopic.php?id=153922
+30. Loneoceans Laboratories, DRSSTC 1, 2 and 3, secondary frequencies with a wire on the top load. https://www.loneoceans.com/labs/drsstc1/ , https://www.loneoceans.com/labs/drsstc2/ , https://www.loneoceans.com/labs/drsstc3/
+31. "A streamer load measurement with a DRSSTC," 4hv.org forum, 2012. https://web.archive.org/web/20240121073817/https://4hv.org/e107_plugins/forum/forum_viewtopic.php?id=137883

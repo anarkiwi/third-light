@@ -1,4 +1,4 @@
-"""Fritz streamer load: a series R-C branch on the top node, with its own length.
+"""Lumped streamer load: a series R-C branch on the top node, with its own length.
 
 The channel is a resistance in series with a capacitance proportional to its
 length, and that length is a state of its own: it grows while the top voltage
@@ -10,11 +10,13 @@ across long Tesla coil sparks, whose channels are thermalised leaders rather
 than the cold positive streamers that need 5 kV/cm, and it alone caps the
 length at V / E. In a burst long enough for the channel to reach that cap --
 which a DRSSTC bang is -- the growth gain and the cooling time only set how
-quickly it gets there: raising the gain by 7.5x moves the settled length by 5 %,
-and quadrupling the cooling time by 4 %. Both are therefore set at their
-physical scales, the gain at a channel velocity within the published leader
-range and the cooling time at the channel's own, rather than pinned by data that
-does not resolve them. See docs/design.md 3.4a.
+quickly it gets there. Both are therefore set at their physical scales, the gain
+at a channel velocity within the published leader range and the cooling time at
+the channel's own, rather than pinned by data that does not resolve them.
+
+The load is Steve Ward's published series pair for short bursts, resistance and
+capacitance together, with the capacitance taken in proportion to length. See
+docs/design.md 3.4a for both.
 """
 
 import math
@@ -22,8 +24,8 @@ from dataclasses import dataclass
 
 from thirdlight.discharge.breakout import Breakout
 
-FRITZ_RESISTANCE = 220.0e3
-FRITZ_CAPACITANCE = 1.0e-12 / 0.3048
+WARD_RESISTANCE = 50.0e3
+WARD_CAPACITANCE = 5.0e-12 / (40.0 * 0.0254)
 SUSTAINING_GRADIENT = 2.0e5
 GROWTH_GAIN = 0.4
 COOLING_TIME = 5.0e-4
@@ -31,14 +33,14 @@ COOLING_TIME = 5.0e-4
 
 @dataclass(frozen=True)
 class Streamer:  # pylint: disable=too-many-instance-attributes
-    """Fritz channel load and the length dynamics that set its capacitance."""
+    """Lumped channel load and the length dynamics that set its capacitance."""
 
     breakout: Breakout
     frequency: float
     growth: float = GROWTH_GAIN
     cooling: float = COOLING_TIME
-    resistance: float = FRITZ_RESISTANCE
-    capacitance: float = FRITZ_CAPACITANCE
+    resistance: float = WARD_RESISTANCE
+    capacitance: float = WARD_CAPACITANCE
     gradient: float = SUSTAINING_GRADIENT
     tolerance: float = 0.02
     floor: float = 1.0e-3
@@ -89,7 +91,7 @@ class Streamer:  # pylint: disable=too-many-instance-attributes
         return self.capacitance * self.minimum * (1.0 + self.tolerance) ** level
 
     def resistance_at(self, level):  # pylint: disable=unused-argument
-        """Channel resistance of a quantised level: Fritz's constant, at any length."""
+        """Channel resistance of a quantised level: one constant, at any length."""
         return self.resistance
 
     def advance(self, length, voltage, margin, dt, current=0.0):

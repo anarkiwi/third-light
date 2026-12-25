@@ -65,7 +65,7 @@ SPREAD = {  # low, high and whether the range is spanned in logarithm
 }
 CHANNEL = {
     "gradient": (1.5e5, 3.0e5, False),
-    "resistance": (110.0e3, 440.0e3, True),
+    "resistance": (25.0e3, 100.0e3, True),
     "growth": (0.2, 0.8, True),
 }
 SAMPLES = 256

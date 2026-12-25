@@ -21,7 +21,7 @@ SPEC = io.load("examples/microbrute.yaml")
 OPEN = 1.0e3  # comparator reference no current reaches, V
 
 
-def kit(delay=2.0e-7, wiring=5.0e-7, threshold=2.0):
+def kit(delay=2.7e-7, wiring=5.0e-7, threshold=2.0):
     """The kit with another gate delay, lead inductance or limiter setting."""
     spec = copy.deepcopy(SPEC)
     spec["driver"]["delay"] = delay
@@ -103,8 +103,16 @@ def test_the_trip_stops_the_bridge_at_the_same_crossing(tmp_path):
     agree(out.sense, 5e-3)
 
 
-@pytest.mark.parametrize("delay", [2.0e-7, 4.0e-7])
-@pytest.mark.parametrize("wiring", [2.5e-7, 5.0e-7])
+@pytest.mark.parametrize(
+    "delay, wiring",
+    [
+        (2.0e-7, 2.5e-7),
+        (2.0e-7, 5.0e-7),
+        (2.7e-7, 5.0e-7),
+        (4.0e-7, 2.5e-7),
+        (4.0e-7, 5.0e-7),
+    ],
+)
 def test_a_burst_with_its_arc_matches(tmp_path, delay, wiring):
     """The trip, the peak current and the arc length the delay study rests on."""
     machine = kit(delay, wiring)
@@ -118,7 +126,7 @@ def test_a_burst_with_its_arc_matches(tmp_path, delay, wiring):
 
 def test_a_feedback_pulse_shorter_than_the_gate_delay_is_swallowed(tmp_path):
     """Where the envelope nears zero the sequencer drops a pulse a delay line would pass."""
-    machine = kit(wiring=2.5e-7, threshold=OPEN)
+    machine = kit(delay=2.0e-7, wiring=2.5e-7, threshold=OPEN)
     assert compare(tmp_path, machine, 3.0e-5).current < 5e-2
     assert compare(tmp_path, machine, 3.0e-5, swallow=False).current > 0.1
 

@@ -47,7 +47,7 @@ STUDIES = {
         "tank.resistance": [0.05, 0.15, 0.3],
     },
     "delay": {
-        "driver.delay": np.array([0.1, 0.2, 0.3, 0.4, 0.5]) * 1e-6,
+        "driver.delay": np.array([0.1, 0.2, 0.27, 0.3, 0.4, 0.5]) * 1e-6,
         WIRING: [2.5e-7, 5e-7],
         LIMIT: [2.0, OPEN],
     },

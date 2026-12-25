@@ -77,6 +77,7 @@ batched.run(packed, 200e-6, x0=out.state)        # the next pulse, from where th
 
 packed = batched.pack(machines, streamers=[m.streamer() for m in machines])
 batched.run(packed, 200e-6).peak_length          # with an arc on each
+batched.run(packed, 200e-6, record=True).results # each a Result, as simulate returns
 ```
 
 ```python

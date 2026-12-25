@@ -625,6 +625,20 @@ def test_a_channel_carries_its_own_length_around_the_same_loop():
     assert settled.peak["igbt"] > machine.thermal.ambient
 
 
+@pytest.mark.parametrize("arcs", [False, True], ids=["bare", "arc"])
+def test_settled_cycles_match_each_design_alone(arcs):
+    """Designs settling after unlike numbers of passes do not disturb each other."""
+    machines = [driven(), driven(bus=2.0e4), driven(bus=1000.0)]
+    models = [m.streamer(growth=2.0, cooling=2e-5) if arcs else None for m in machines]
+    together = thermal.equilibria(machines, models if arcs else None)
+    alone = [m.temperatures(s) for m, s in zip(machines, models)]
+    assert [s.converged for s in together] == [s.converged for s in alone]
+    assert len({s.converged for s in alone}) == 2
+    for mine, theirs in zip(together, alone):
+        assert mine.peak == pytest.approx(theirs.peak, rel=1e-6)
+        assert mine.mean == pytest.approx(theirs.mean, rel=1e-6)
+
+
 def test_a_coil_in_thermal_runaway_is_not_reported_as_settled():
     """The switching fits rise with junction temperature, which can have no fixed point."""
     settled = driven(bus=2.0e4).temperatures()

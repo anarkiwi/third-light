@@ -43,6 +43,23 @@ def burst(machine, streamer, length=0.0, tail=5.0, rng=None, bus=None):
     )
 
 
+def bursts(machines, streamers=None, lengths=0.0, tail=5.0, buses=None, **packing):
+    """:func:`burst` of many designs at once, as a recorded batched run.
+
+    ``buses`` holds a reservoir voltage for each design, None one fully charged.
+    """
+    x0 = np.zeros((machines[0].network.size, len(machines)))
+    if machines[0].bus.reservoir:
+        x0[-1] = [
+            _supply(m) if bus is None else bus
+            for m, bus in zip(machines, buses or [None] * len(machines))
+        ]
+    packed = batched.pack(machines, streamers=streamers, **packing)
+    return batched.run(
+        packed, [span(m, tail) for m in machines], x0, np.array(lengths), record=True
+    )
+
+
 def _supply(machine):
     """Supply the bus reservoir charges from between bursts, V."""
     return machine.driver.supply(machine.driver.interrupter.period)

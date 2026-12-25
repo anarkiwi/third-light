@@ -15,6 +15,7 @@ import pandas as pd
 from thirdlight import batch, io
 from thirdlight.discharge import calibration
 from thirdlight.machine import Machine
+from thirdlight.thermal import equilibria
 
 SPEC = Path(__file__).with_name("microbrute.yaml")
 INCH = 0.0254
@@ -63,25 +64,20 @@ def observe(machines):
     )
 
 
-def junction(machine):
-    """Settled peak junction temperature, C."""
-    return machine.temperatures(machine.streamer()).peak["igbt"]
-
-
 def study(name, spec, workers):
     """Every variant of one study as a table indexed by its axes."""
     points, variants = zip(*batch.expand(copy.deepcopy(spec), STUDIES[name]))
-    pool = {
-        "workers": workers,
-        "initializer": numba.set_num_threads,
-        "initargs": (1,),
-    }
-    machines = gateburner.map(Machine.from_dict, variants, **pool)
+    machines = gateburner.map(
+        Machine.from_dict,
+        variants,
+        workers=workers,
+        initializer=numba.set_num_threads,
+        initargs=(1,),
+    )
     table = pd.concat([pd.DataFrame(points), observe(machines)], axis=1)
     if name == "mains":
-        table["junction_c"] = gateburner.map(
-            gateburner.Stage(junction, precision="double"), machines, **pool
-        )
+        cycles = equilibria(machines, [machine.streamer() for machine in machines])
+        table["junction_c"] = [cycle.peak["igbt"] for cycle in cycles]
     return table
 
 

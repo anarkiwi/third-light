@@ -8,11 +8,12 @@ Butterworth's R(1 + F + u G (d/c)^2) for a long solenoid, at his u = pi^2.
 import math
 from dataclasses import dataclass
 
-import numba
 import numpy as np
 from scipy.constants import mu_0
 
-from thirdlight.backend import array_namespace, kernel
+from gateburner.kernels import host, source
+
+from thirdlight.backend import array_namespace
 from thirdlight.em import inductance, medhurst
 
 RHO_COPPER_20C = 1.7241e-8
@@ -50,25 +51,25 @@ class Resistance:
         return len(self.r)
 
 
-@kernel
+@source
 def skin_depth(frequency, rho):
     """delta = sqrt(2 rho / (omega mu0)), in metres."""
     return math.sqrt(rho / (math.pi * frequency * mu_0))
 
 
-@kernel
+@source
 def kelvin_argument(diameter, frequency, rho):
     """q = d / (delta sqrt 2) = sqrt(2) a / delta, the argument of ber and bei."""
     return diameter / (math.sqrt(2.0) * skin_depth(frequency, rho))
 
 
-@kernel
+@source
 def bessel_ratio(q):
     """(z/2) I0(z)/I1(z) at z = q exp(j pi/4), where I0(z) = ber(q) + j bei(q).
 
     As N/D with x = j q^2/4, N = sum x^k/(k!)^2, D = sum x^k/(k!(k+1)!) this is
-    the ber/bei form with z/2 cancelled; it loses 0.127 q digits to cancellation,
-    so above the measured crossover q = 26 the asymptotic series is used instead.
+    the ber/bei form with z/2 cancelled. Its terms cancel
+    more digits as q grows, so the asymptotic series takes over at large q.
     """
     z = q * _ROOT_J
     if q < _CROSSOVER:
@@ -91,7 +92,7 @@ def bessel_ratio(q):
     return 0.5 * z * total
 
 
-@kernel
+@source
 def skin_ratio(q):
     """R_ac/R_dc of an isolated round wire, Re[(z/2) I0(z)/I1(z)].
 
@@ -102,7 +103,7 @@ def skin_ratio(q):
     return bessel_ratio(q).real
 
 
-@kernel
+@source
 def proximity_ratio(q):
     """G(q) in R_prox/R_dc = G(q) (a H_e/I)^2, for uniform transverse field H_e.
 
@@ -117,7 +118,7 @@ def proximity_ratio(q):
     )
 
 
-@numba.njit(cache=True)
+@host
 def _segment_sum(groups, values, sections):
     """Sum ``values`` into ``sections`` bins labelled by ``groups``."""
     out = np.zeros(sections)
@@ -160,10 +161,10 @@ def eddy_reaction(coil):
 def ac_ratio(coil, frequency, rho=None, reaction=True, **kwargs):
     """R_ac/R_dc of a single-layer solenoid: skin plus proximity.
 
-    The proximity term is scaled by :func:`eddy_reaction` unless ``reaction`` is
-    false; the scaling is exact where Medhurst measured, in the asymptotic regime
-    his table covers, and is applied at every frequency because below it the
-    proximity term is O(q^4) and immaterial.
+    The proximity term is scaled by :func:`eddy_reaction` unless ``reaction`` is false;
+    the scaling is exact in the asymptotic regime Medhurst's table covers, and is
+    applied at every frequency because below it the proximity term is O(q^4) and
+    immaterial.
     """
     rho = resistivity(**kwargs) if rho is None else rho
     q = kelvin_argument(coil.wire_diameter, frequency, rho)
@@ -197,7 +198,7 @@ def section_resistance(coil, frequency, sections, rho=None, **kwargs):
 def mode_quality(inductances, current, frequency, r):
     """Q = omega (i L i) / (i R i) for one mode current profile.
 
-    Time-averaged stored energy is the peak magnetic energy (1/2) i L i and mean
+    Stored energy is (1/2) i L i, the magnetic energy at the current peak, and
     dissipation is (1/2) sum_k R_k i_k^2 in the same normalisation, so Q = omega
     W/P is their quotient; at the Modes normalisation i L i = 1 it is omega/(i R i).
     """

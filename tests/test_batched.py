@@ -9,16 +9,16 @@ import pytest
 import yaml
 from numba import cuda
 
-from thirdlight import backend
+from gateburner.kernels import device, sources
 from thirdlight.circuit import with_streamer
 from thirdlight.control import Driver, Interrupter, PhaseLead
 from thirdlight.machine import Machine
 from thirdlight.solver import batched, kernels
 from thirdlight.solver.batched import (  # pylint: disable=protected-access
-    _SOURCES,
     _edge_time,
     _fire,
     _queue,
+    _step_design,
 )
 from thirdlight.solver.propagator import Propagator
 
@@ -31,8 +31,6 @@ STEP = Machine.from_dict(SPEC).step
 RESERVOIR = {"capacitance": 1.0e-6, "resistance": 0.2}
 TINY = 160
 LONG = 1200
-SOURCES = [f.__name__ for f in _SOURCES]  # pylint: disable=protected-access
-KERNELS = [f.__name__ for f in kernels._SOURCES]  # pylint: disable=protected-access
 
 
 def machine(driver=None, **changes):
@@ -254,27 +252,10 @@ def test_the_gate_queue_reproduces_the_sequencer():
         assert (t0 if count > 0 else math.inf) == seq.next_time()
 
 
-def test_build_compiles_each_source_once_over_the_kernels():
-    """Every source is compiled once, after its kernels, seeing those built before it."""
-    order = []
-
-    def record(func):
-        assert func.__name__ not in func.__globals__
-        assert all(name in func.__globals__ for name in order)
-        order.append(func.__name__)
-        return func
-
-    built = batched.build(record)
-    assert order == KERNELS + SOURCES
-    assert sorted(built) == sorted(SOURCES)
-    assert set(KERNELS) <= set(built["_step_design"].__globals__)
-
-
 def test_the_device_build_constructs_without_a_gpu():
     """The one source binds for the CUDA target with no driver present."""
-    built = batched.build(backend.device)
-    assert sorted(built) == sorted(SOURCES)
-    assert all(isinstance(f, cuda.dispatcher.CUDADispatcher) for f in built.values())
+    built = device(_step_design)
+    assert isinstance(built, cuda.dispatcher.CUDADispatcher)
 
 
 @pytest.mark.cuda
@@ -299,7 +280,11 @@ def test_the_cuda_run_matches_the_cpu_run(monkeypatch):
         assert mine == pytest.approx(theirs)
 
 
-@pytest.mark.parametrize("func", _SOURCES, ids=lambda f: f.__name__)
-def test_no_source_calls_a_builtin_the_device_cannot_type(func):
+@pytest.mark.parametrize("module", [batched, kernels])
+def test_no_source_calls_a_builtin_the_device_cannot_type(module):
     """Numba's CUDA target rejects the builtin extrema, which no CPU run would show."""
-    assert not {"min", "max"} & set(func.__code__.co_names)
+    found = sources(module.__name__)
+    assert found
+    for built in found.values():
+        body = getattr(built, "py_func", built)
+        assert not {"min", "max"} & set(body.__code__.co_names)

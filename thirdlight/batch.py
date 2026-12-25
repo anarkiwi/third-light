@@ -9,10 +9,11 @@ import copy
 import itertools
 import math
 from collections.abc import Callable, Mapping
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
-from multiprocessing import get_context
+from functools import partial
 
+import gateburner
+import numba
 import numpy as np
 import pandas as pd
 
@@ -151,13 +152,18 @@ def sweep(spec, axes, observe=observables, product=True, workers=None):
 
     The index is a MultiIndex over the axes in order and the columns are what
     ``observe`` returns, so ``frame.to_xarray()`` is the labelled sweep cube.
-    ``workers`` above one spreads the variants over a process pool, spawned
-    rather than forked: the parent has already opened the BLAS and Numba pools.
+    ``workers`` above one spreads the variants over gateburner's process pool, which
+    holds each worker to one BLAS and kernel thread and reports progress.
     """
     points, variants = zip(*expand(spec, axes, product))
     if workers is not None and workers > 1:
-        with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
-            rows = list(pool.map(evaluate, variants, itertools.repeat(observe)))
+        rows = gateburner.map(
+            partial(evaluate, observe=observe),
+            variants,
+            workers=workers,
+            initializer=numba.set_num_threads,
+            initargs=(1,),
+        )
     else:
         rows = [evaluate(variant, observe) for variant in variants]
     return pd.DataFrame(

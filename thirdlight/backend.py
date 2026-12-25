@@ -1,16 +1,15 @@
-"""Backend selection: array namespace for library linear algebra, and kernel dispatch.
+"""Backend selection and the array namespace for library linear algebra.
 
-The two mechanisms are separate. Dense linear algebra goes through an array
-namespace handle bound to NumPy/SciPy or CuPy. Elementwise numerical kernels are
-compiled by ``numba.njit`` for the CPU and ``numba.cuda.jit`` for the GPU from
-one source, because Numba's targets share no namespace with either library.
+Dense linear algebra goes through a namespace handle bound to NumPy/SciPy or CuPy.
+Elementwise numerical kernels are separate: :mod:`gateburner.kernels` compiles them
+for either target from one source, and :func:`context` launches them.
 """
 
 import functools
 import os
 
 import numpy as np
-import numba
+from gateburner.backend import Context
 
 _ENV = "THIRDLIGHT_BACKEND"
 
@@ -68,31 +67,9 @@ def asnumpy(x):
     return np.asarray(x.get() if hasattr(x, "get") else x)
 
 
-def kernel(func):
-    """Compile ``func`` as an ``njit`` scalar kernel usable from CPU kernels."""
-    return numba.njit(cache=True)(func)
-
-
-@functools.lru_cache(maxsize=None)
-def device(func):
-    """CUDA device-function build of a :func:`kernel`, compiled on first use."""
-    from numba import cuda  # pylint: disable=import-outside-toplevel
-
-    return cuda.jit(device=True, inline=True)(getattr(func, "py_func", func))
-
-
-def primitives(compile_):
-    """Intrinsics the shared kernel sources call by name, bound to ``compile_``'s target.
-
-    ``numpy.nextafter`` has no CUDA typing and the builtin ``min`` and ``max`` no
-    reliable one, so the device build takes libdevice's.
-    """
-    if compile_ is device:
-        from numba.cuda import libdevice  # pylint: disable=import-outside-toplevel
-
-        return {
-            "nextafter": libdevice.nextafter,
-            "fmin": libdevice.fmin,
-            "fmax": libdevice.fmax,
-        }
-    return {"nextafter": np.nextafter, "fmin": min, "fmax": max}
+def context(dtype=np.float64):
+    """Launch context on the active backend, at the precision of ``dtype``."""
+    single = np.dtype(dtype) == np.float32
+    return Context(
+        "cuda" if selected() == "cuda" else "cpu", "single" if single else "double"
+    )

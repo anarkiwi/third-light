@@ -12,7 +12,8 @@ import numba
 import numpy as np
 from scipy.constants import mu_0
 
-from thirdlight.backend import kernel
+from gateburner.kernels import host, source
+
 from thirdlight.em.elliptic import ellipke
 
 _SERIES_M = 0.2
@@ -20,7 +21,7 @@ _SERIES_TERMS = 40
 _SERIES_TOL = 1e-18
 
 
-@kernel
+@source
 def _bracket(m):
     """(2/k - k) K(m) - (2/k) E(m) with k = sqrt(m), for 0 < m < 1.
 
@@ -48,14 +49,14 @@ def _bracket(m):
     return (2.0 / k - k) * ek - (2.0 / k) * ee
 
 
-@kernel
+@source
 def mutual_ring(a1, a2, dz):
     """Maxwell mutual inductance of two coaxial filament rings, axial gap ``dz``."""
     m = 4.0 * a1 * a2 / ((a1 + a2) * (a1 + a2) + dz * dz)
     return mu_0 * math.sqrt(a1 * a2) * _bracket(m)
 
 
-@kernel
+@source
 def self_ring(a, rw):
     """Self inductance of a round-wire loop carrying a surface (skin) current."""
     return mu_0 * a * (math.log(8.0 * a / rw) - 2.0)
@@ -83,7 +84,7 @@ def strip_radius(width, thickness=0.0):
     return math.exp(-1.5) * (width + thickness)
 
 
-@numba.njit(cache=True, parallel=True)
+@host(parallel=True)
 def _assemble(f):
     """Symmetric turn-level inductance matrix from stacked (a, z, n, rw) rows."""
     a, z, n, rw = f[0], f[1], f[2], f[3]
@@ -98,7 +99,7 @@ def _assemble(f):
     return out
 
 
-@numba.njit(cache=True, parallel=True)
+@host(parallel=True)
 def _cross(f, g):
     """Mutual inductance between two disjoint ring sets, shape (Nf, Ng)."""
     out = np.empty((f.shape[1], g.shape[1]))

@@ -26,7 +26,9 @@ import numba
 import numpy as np
 from scipy.constants import epsilon_0
 
-from thirdlight.backend import array_namespace, asnumpy, kernel
+from gateburner.kernels import host, source
+
+from thirdlight.backend import array_namespace, asnumpy
 from thirdlight.em.capacitance import potential_ring
 from thirdlight.em.elliptic import ellipk, ellipke
 
@@ -50,7 +52,7 @@ _SPLIT = 0.5 * (
 )
 
 
-@kernel
+@source
 def dellipk(m):
     """dK/dm for 0 <= m < 1.
 
@@ -77,7 +79,7 @@ def dellipk(m):
     return (ee - (1.0 - m) * ek) / (2.0 * m * (1.0 - m))
 
 
-@kernel
+@source
 def field_ring(r, z_field, a, z_source):
     """Return (E_r, E_z) at (r, z_field) per unit charge on a coaxial ring (a, z_source).
 
@@ -98,7 +100,7 @@ def field_ring(r, z_field, a, z_source):
     return e_r, e_z
 
 
-@kernel
+@source
 def grading(eta, k):
     """Sinh substitution coefficients for a band integrated against a nearby point.
 
@@ -117,7 +119,7 @@ def grading(eta, k):
     return 0.5 * (hi + lo), 0.5 * (hi - lo)
 
 
-@kernel
+@source
 def graded_node(u, eta, k, mu, nu):
     """Position and Jacobian of Gauss node ``u`` under the :func:`grading` substitution."""
     if mu == 0.0:
@@ -125,7 +127,7 @@ def graded_node(u, eta, k, mu, nu):
     return eta + k * math.sinh(mu * u - nu), k * mu * math.cosh(mu * u - nu)
 
 
-@kernel
+@source
 def _band_frame(dr, dz, half, nr, nz):
     """Tangential offset and perpendicular distance of a point, in band half-widths.
 
@@ -135,7 +137,7 @@ def _band_frame(dr, dz, half, nr, nz):
     return (dz * nr - dr * nz) / half, abs(dr * nr + dz * nz) / half
 
 
-@kernel
+@source
 def band_potential(r, z_field, src):
     """Potential at a point per unit charge spread uniformly over a source band.
 
@@ -158,7 +160,7 @@ def band_potential(r, z_field, src):
     return 0.5 * total
 
 
-@kernel
+@source
 def band_field(band, a_src, z_src):
     """Normal field of a filament ring, averaged over an observer band.
 
@@ -179,7 +181,7 @@ def band_field(band, a_src, z_src):
     return 0.5 * total
 
 
-@kernel
+@source
 def band_pair_field(band, src, split):
     """Band-averaged normal field of a source band carrying uniform charge.
 
@@ -204,7 +206,7 @@ def band_pair_field(band, src, split):
     return 0.5 * total
 
 
-@kernel
+@source
 def _band(f, j, mirror):
     """Column ``j`` of stacked band rows as an (a, z, w, nr, nz) tuple.
 
@@ -216,7 +218,7 @@ def _band(f, j, mirror):
     return f[0, j], f[1, j], f[2, j], f[3, j], f[4, j]
 
 
-@numba.njit(cache=True, parallel=True)
+@host(parallel=True)
 def _conductor_bound(c, b, ground):
     """P_cb: potential at conductor rings due to unit bound band charges."""
     out = np.empty((c.shape[1], b.shape[1]))
@@ -229,7 +231,7 @@ def _conductor_bound(c, b, ground):
     return out
 
 
-@numba.njit(cache=True, parallel=True)
+@host(parallel=True)
 def _bound_conductor(b, c, ground):
     """F_bc: band-averaged normal field at the surface due to conductor ring charges."""
     out = np.empty((b.shape[1], c.shape[1]))
@@ -243,9 +245,9 @@ def _bound_conductor(b, c, ground):
     return out
 
 
-@numba.njit(cache=True, parallel=True)
+@host(parallel=True)
 def _bound_bound(b, area, ground, split):
-    """F_bb: band-averaged principal-value normal field due to the bound charges.
+    """F_bb: band-mean principal-value normal field due to the bound charges.
 
     The flat-band self field vanishes at the band's own centre by symmetry, so
     what the diagonal carries is the band's curvature, and Gauss's law fixes that

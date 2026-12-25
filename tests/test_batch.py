@@ -132,6 +132,19 @@ def test_a_process_pool_returns_the_frame_the_loop_does():
     )
 
 
+def resonance(machine):
+    """An observer whose value is a NumPy double, as a reduction over a run is."""
+    return {"frequency": np.float64(machine.frequency)}
+
+
+def test_a_process_pool_takes_numpy_doubles():
+    axes = {"top_load.major_radius": RADII}
+    pd.testing.assert_frame_equal(
+        batch.sweep(BASE, axes, resonance, workers=1),
+        batch.sweep(BASE, axes, resonance, workers=2),
+    )
+
+
 def test_an_objective_keeps_its_paths_in_order_and_builds_the_point_it_is_given():
     bounds = {"top_load.major_radius": (0.12, 0.30), "tank.tune": (0.8, 1.2)}
     obj = batch.objective(BASE, bounds, lambda machine: machine.frequency)

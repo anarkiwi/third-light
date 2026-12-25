@@ -14,6 +14,7 @@ import pandas as pd
 
 from thirdlight import batch, io
 from thirdlight.discharge import calibration
+from thirdlight.machine import Machine
 
 SPEC = Path(__file__).with_name("microbrute.yaml")
 INCH = 0.0254
@@ -44,49 +45,44 @@ STUDIES = {
 }
 
 
-def observe(machine):
-    """Tuning, the settled cycle's power and arc, and the first burst's current and trip."""
-    streamer = machine.streamer()
-    power, length = calibration.operating_point(machine, streamer)
-    burst = calibration.burst(machine, streamer)
-    over = burst.sense >= machine.driver.limiter.threshold
-    loop = machine.network.inductances[0, 0] * machine.tank.capacitance
-    return {
-        "secondary_khz": machine.frequency / 1e3,
-        "primary_khz": 1e-3 / (2.0 * np.pi * np.sqrt(loop)),
-        "peak_a": np.abs(burst.primary_current).max(),
-        "trip_us": burst.t[np.argmax(over)] * 1e6 if over.any() else np.nan,
-        "sense_v": burst.sense.max(),
-        "power_w": power,
-        "arc_in": length / INCH,
-    }
+def observe(machines):
+    """Tuning, the settled cycles' power and arc, and the first bursts' current and trip."""
+    streamers = [machine.streamer() for machine in machines]
+    power, length, first = calibration.operating_points(machines, streamers)
+    loops = [m.network.inductances[0, 0] * m.tank.capacitance for m in machines]
+    return pd.DataFrame(
+        {
+            "secondary_khz": [m.frequency / 1e3 for m in machines],
+            "primary_khz": 1e-3 / (2.0 * np.pi * np.sqrt(loops)),
+            "peak_a": first.peak_current,
+            "trip_us": first.trip * 1e6,
+            "sense_v": first.peak_sense,
+            "power_w": power,
+            "arc_in": length / INCH,
+        }
+    )
 
 
-def temperature(machine):
-    """Settled peak junction temperature, C, alongside the operating point."""
-    settled = machine.temperatures(machine.streamer())
-    return {**observe(machine), "junction_c": settled.peak["igbt"]}
-
-
-def _row(job):
-    """One variant's row, for the process pool."""
-    variant, observer = job
-    return batch.evaluate(variant, observer)
+def junction(machine):
+    """Settled peak junction temperature, C."""
+    return machine.temperatures(machine.streamer()).peak["igbt"]
 
 
 def study(name, spec, workers):
     """Every variant of one study as a table indexed by its axes."""
-    observer = temperature if name == "mains" else observe
     points, variants = zip(*batch.expand(copy.deepcopy(spec), STUDIES[name]))
-    jobs = [(variant, observer) for variant in variants]
-    rows = gateburner.map(
-        _row,
-        jobs,
-        workers=workers,
-        initializer=numba.set_num_threads,
-        initargs=(1,),
-    )
-    return pd.concat([pd.DataFrame(points), pd.DataFrame(rows)], axis=1)
+    pool = {
+        "workers": workers,
+        "initializer": numba.set_num_threads,
+        "initargs": (1,),
+    }
+    machines = gateburner.map(Machine.from_dict, variants, **pool)
+    table = pd.concat([pd.DataFrame(points), observe(machines)], axis=1)
+    if name == "mains":
+        table["junction_c"] = gateburner.map(
+            gateburner.Stage(junction, precision="double"), machines, **pool
+        )
+    return table
 
 
 def main():

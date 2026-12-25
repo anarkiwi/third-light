@@ -13,14 +13,14 @@ from gateburner.kernels import device, sources
 from thirdlight.circuit import with_streamer
 from thirdlight.control import Driver, Interrupter, PhaseLead
 from thirdlight.machine import Machine
-from thirdlight.solver import batched, kernels
+from thirdlight.solver import batched, kernels, simulate
 from thirdlight.solver.batched import (  # pylint: disable=protected-access
-    _edge_time,
     _fire,
     _queue,
+    _schedule,
     _step_design,
 )
-from thirdlight.solver.propagator import Propagator
+from thirdlight.solver.propagator import diagonalise
 
 with open("examples/drsstc.yaml", encoding="utf-8") as _handle:
     SPEC = yaml.safe_load(_handle)
@@ -30,6 +30,7 @@ SPEC["top_load_sections"] = 8
 STEP = Machine.from_dict(SPEC).step
 RESERVOIR = {"capacitance": 1.0e-6, "resistance": 0.2}
 TINY = 160
+LEVEL = 1e-3
 LONG = 1200
 
 
@@ -77,6 +78,39 @@ def spread(**changes):
     ]
 
 
+def sense(threshold, blanking=0.0):
+    """Limiter whose sense network settles within a few cycles of the shrunk coil."""
+    return {
+        "threshold": threshold,
+        "burden": 100.0,
+        "capacitance": 40.0 * STEP,
+        "bleed": 10.0,
+        "blanking": blanking * STEP,
+    }
+
+
+def limited():
+    """Limiters that never trip, trip mid-burst, trip in blanking and trip every burst."""
+    return [
+        machine(driver={"limiter": sense(1e3)}),
+        machine(driver={"limiter": sense(LEVEL)}),
+        machine(driver={"limiter": sense(LEVEL, blanking=1e6)}),
+        machine(driver={"limiter": sense(LEVEL), "interrupter": burst(100, 130)}),
+    ]
+
+
+def tune():
+    """A note schedule with a rest, a change of pitch and a note already sounding."""
+    pitch = 69.0 + 12.0 * math.log2(1.0 / (440.0 * 50.0 * STEP))
+    notes = [[0.0, 110 * STEP, pitch], [130 * STEP, 90 * STEP, pitch + 3.0]]
+    gating = {"notes": notes, "on_time": 25 * STEP}
+    late = {"notes": [[20 * STEP, 60 * STEP, pitch]], "on_time": 25 * STEP}
+    return [
+        machine(driver={"interrupter": gating}),
+        machine(driver={"interrupter": late}),
+    ]
+
+
 def fleet():
     """Designs apart in lead, bus, tune, dead time, gating and bus envelope."""
     return [
@@ -90,18 +124,37 @@ def fleet():
     ]
 
 
-def compare(machines, steps, rel=1e-9):
+def arc(item, onset=5e-4, **changes):
+    """Channel model of the shrunk coil, breaking out at ``onset`` of Peek's threshold."""
+    model = item.streamer()
+    peek = replace(model.breakout, critical=onset * model.breakout.critical)
+    return replace(model, breakout=peek, cooling=20 * STEP, growth=5.0e3, **changes)
+
+
+def compare(  # pylint: disable=too-many-locals
+    machines, steps, rel=1e-9, x0=None, arcs=None, length0=0.0
+):
     """Assert each design's batch observables against its own reference run.
 
     ``bisect`` roots where ``brentq`` roots, both inside a span times 1e-14, so
     the two trajectories agree to rather better than the tolerance asked for.
     """
     duration = steps * STEP
-    packed = batched.pack(machines)
-    out = batched.run(packed, duration)
+    packed = batched.pack(machines, streamers=arcs)
+    out = batched.run(packed, duration, x0, length0)
     assert packed.designs == len(machines)
     for d, item in enumerate(machines):
-        result = item.run(duration)
+        result = simulate(
+            item.network,
+            item.driver,
+            duration,
+            item.step,
+            x0=None if x0 is None else x0[:, d],
+            streamer=None if arcs is None else arcs[d],
+            length0=np.broadcast_to(length0, len(machines))[d],
+        )
+        assert out.length[d] == pytest.approx(result.length[-1], rel=rel)
+        assert out.peak_length[d] == pytest.approx(result.length.max(), rel=rel)
         scale = float(np.abs(result.x[-1]).max())
         assert out.steps[d] == len(result) - 1
         assert out.peak_current[d] == pytest.approx(
@@ -113,12 +166,85 @@ def compare(machines, steps, rel=1e-9):
         assert out.input_energy[d] == pytest.approx(result.input_energy, rel=rel)
         assert out.dissipation[d] == pytest.approx(result.dissipation, rel=rel)
         assert out.state[:, d] == pytest.approx(result.x[-1], rel=rel, abs=rel * scale)
+        assert out.peak_sense[d] == pytest.approx(result.sense.max(), rel=rel)
+        limiter = item.driver.limiter
+        over = limiter is not None and result.sense >= limiter.threshold
+        trip = result.t[np.argmax(over)] if np.any(over) else math.nan
+        assert out.trip[d] == pytest.approx(trip, rel=rel, nan_ok=True)
+    return out
 
 
 @pytest.mark.parametrize("bus", [{}, {"bus": RESERVOIR}], ids=["stiff", "reservoir"])
 def test_a_small_batch_matches_the_reference_stepper(bus):
     """Two designs over a few dozen intervals, small enough to run interpreted."""
     compare(spread(**bus), TINY)
+
+
+def test_a_limited_batch_matches_the_reference_stepper():
+    out = compare(limited(), TINY)
+    assert np.isnan(out.trip).tolist() == [True, False, False, False]
+    assert out.input_energy[2] < out.input_energy[1] < out.input_energy[0]
+
+
+@pytest.mark.parametrize("bus", [{}, {"bus": RESERVOIR}], ids=["stiff", "reservoir"])
+def test_an_arc_matches_the_reference_stepper(bus):
+    """Channels that strike, never strike, cool between bursts and share a limiter."""
+    machines = [
+        machine(**bus),
+        machine(**bus),
+        machine(driver={"interrupter": burst(70, 150)}, **bus),
+        machine(driver={"limiter": sense(LEVEL)}, **bus),
+    ]
+    arcs = [arc(m) for m in machines]
+    arcs[1] = arc(machines[1], onset=1.0)
+    x0 = np.zeros((machines[0].network.size, len(machines)))
+    if bus:
+        x0[-1] = 340.0
+    out = compare(machines, 120, x0=x0, arcs=arcs)
+    assert out.peak_length[1] == 0.0
+    assert np.all(out.peak_length[[0, 2, 3]] > 5.0 * arcs[0].minimum)
+    assert out.length[2] < 0.5 * out.peak_length[2]
+    assert np.isfinite(out.trip[3])
+
+
+def test_an_arc_follows_on_from_the_last_run():
+    """A seeded channel grows without the electrode reaching breakout again."""
+    machines = [machine(), machine(driver={"lead_angle": 20.0})]
+    arcs = [arc(m) for m in machines]
+    first = batched.run(batched.pack(machines, streamers=arcs), TINY * STEP)
+    assert np.all(first.length > 0.0)
+    arcs = [arc(m, onset=1.0) for m in machines]
+    compare(machines, TINY, x0=first.state, arcs=arcs, length0=first.length)
+
+
+def test_each_design_may_run_for_its_own_time():
+    """A batch of unequal durations is each design's run alone."""
+    machines, steps = spread(), np.array([40, 90, 130])
+    out = batched.run(batched.pack(machines), steps * STEP)
+    for d, item in enumerate(machines):
+        alone = batched.run(batched.pack([item]), steps[d] * STEP)
+        assert out.steps[d] == alone.steps[0]
+        np.testing.assert_array_equal(out.state[:, d], alone.state[:, 0])
+
+
+def test_a_spark_past_the_packed_reach_is_refused():
+    item = machine()
+    packed = batched.pack([item], streamers=[arc(item)], reach=1e-4)
+    with pytest.raises(ValueError, match=r"designs \[0\] outgrew the reach"):
+        batched.run(packed, TINY * STEP)
+
+
+def test_a_note_schedule_matches_the_reference_stepper():
+    compare([*tune(), machine()], 240)
+
+
+@pytest.mark.parametrize("bus", [{}, {"bus": RESERVOIR}], ids=["stiff", "reservoir"])
+def test_a_run_follows_on_from_the_last_state(bus):
+    """The tank, the modes and the reservoir all carry into the next run."""
+    machines = spread(**bus)
+    first = batched.run(batched.pack(machines), TINY * STEP)
+    second = compare(machines, TINY, x0=first.state)
+    assert not np.allclose(second.peak_current, first.peak_current)
 
 
 @pytest.mark.slow
@@ -146,7 +272,7 @@ def test_the_packed_tables_carry_every_switch_state():
     assert packed.rows[2, 2, 0] == net.index(1, 1.0)
     assert packed.offsets[2, 0, 0] == pytest.approx(net.offset(1, -1.0))
     assert packed.drive[batched.STEP, 0] == pytest.approx(machines[0].step)
-    assert not packed.drive[batched.GATED, 0]
+    assert not packed.drive[batched.LIMITED].any()
     assert packed.drive[batched.RAMPED, 1]
     assert len(batched.POLARITY) == states
 
@@ -172,23 +298,16 @@ def test_pack_rejects_an_empty_batch():
 
 
 def test_pack_rejects_a_streamer():
-    """A channel capacitance re-levels mid-run, which no packed eigenbasis survives."""
+    """A branch already in the network has no model to follow its length by."""
     grown = machine()
     grown = replace(grown, network=with_streamer(grown.network, 1e6, 5e-12))
-    with pytest.raises(ValueError, match="design 1 carries a streamer"):
+    with pytest.raises(ValueError, match="design 1 already carries a streamer"):
         batched.pack([machine(), grown])
 
 
 def test_pack_rejects_a_load_callback():
     with pytest.raises(ValueError, match="no top-node load callback"):
         batched.pack([machine()], load=lambda t, top: 0.0)
-
-
-def test_pack_rejects_a_melody():
-    """A note schedule is per-design array data, not a handful of scalars."""
-    notes = {"notes": [[0.0, 1e-4, 60]], "on_time": 15 * STEP}
-    with pytest.raises(ValueError, match="design 0 is gated by a Melody"):
-        batched.pack([machine(driver={"interrupter": notes})])
 
 
 def test_pack_rejects_designs_of_disagreeing_shape():
@@ -198,28 +317,22 @@ def test_pack_rejects_designs_of_disagreeing_shape():
 
 def test_pack_rejects_a_pade_fallback(monkeypatch):
     """Without an eigenbasis there is nothing to pack, whatever the propagator does."""
-    exact = Propagator.build
     monkeypatch.setattr(
-        Propagator, "build", lambda a, b, step: exact(a, b, step, cond_max=1.0)
+        batched, "diagonalise", lambda a, b: diagonalise(a, b, cond_max=1.0)
     )
     with pytest.raises(ValueError, match=r"designs \[0, 1, 2\] fell back to Pade"):
         batched.pack(spread())
 
 
-def test_the_analytic_edges_match_the_interrupter():
-    """Edge ``e`` is at (e // 2) period plus on_time or period, and turns on when odd."""
+def test_the_burst_table_matches_the_interrupter():
+    """Designs of unlike schedules share one table, padded past their last edge."""
     gating = Interrupter(on_time=1.5e-4, frequency=200.0)
-    duration = 0.02
-    times = []
-    while True:
-        when = _edge_time(len(times), gating.period, gating.on_time, duration)
-        if math.isinf(when):
-            break
-        times.append(when)
-    expected = gating.edges(duration)
-    assert times == pytest.approx(expected)
-    on = gating.active(np.nextafter(expected, math.inf))
-    assert on.tolist() == [e % 2 == 1 for e in range(len(times))]
+    drivers = [replace(machine().driver, interrupter=g) for g in (gating, None)]
+    when, opens = _schedule(drivers, [0.02, 0.02])
+    edges = gating.edges(0.02)
+    assert when[0].tolist() == [0.0, 0.0] and when[1:, 0].tolist() == edges.tolist()
+    assert np.isinf(when[1:, 1]).all() and opens[0].tolist() == [1, 1]
+    assert opens[1:, 0].tolist() == [e % 2 for e in range(edges.size)]
 
 
 def test_the_gate_queue_reproduces_the_sequencer():
@@ -261,7 +374,8 @@ def test_the_device_build_constructs_without_a_gpu():
 @pytest.mark.cuda
 def test_the_cuda_run_matches_the_cpu_run(monkeypatch):
     """One batch through both targets: same observables, same shapes and dtypes."""
-    packed = batched.pack(spread())
+    machines = [*spread(), *limited(), *tune()]
+    packed = batched.pack(machines, streamers=[arc(m) for m in machines])
     duration = TINY * STEP
     monkeypatch.setenv("THIRDLIGHT_BACKEND", "cpu")
     expected = batched.run(packed, duration)
@@ -273,11 +387,15 @@ def test_the_cuda_run_matches_the_cpu_run(monkeypatch):
         "peak_voltage",
         "input_energy",
         "dissipation",
+        "peak_sense",
+        "trip",
+        "length",
+        "peak_length",
         "state",
     ):
         mine, theirs = getattr(got, name), getattr(expected, name)
         assert mine.shape == theirs.shape and mine.dtype == theirs.dtype
-        assert mine == pytest.approx(theirs)
+        assert mine == pytest.approx(theirs, nan_ok=True)
 
 
 @pytest.mark.parametrize("module", [batched, kernels])

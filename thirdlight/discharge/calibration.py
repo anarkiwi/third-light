@@ -10,6 +10,8 @@ from dataclasses import replace
 import numpy as np
 from scipy.optimize import least_squares
 
+from thirdlight.solver import batched
+
 FREAU_COEFFICIENT = 1.7 * 0.0254
 
 
@@ -82,6 +84,58 @@ def operating_point(machine, streamer, cycles=8, rtol=1e-3, rng=None):
         if settled:
             break
     return result.input_energy * interrupter.frequency, float(result.length.max())
+
+
+def operating_points(
+    machines, streamers, cycles=8, rtol=1e-3, **packing
+):  # pylint: disable=too-many-locals
+    """:func:`operating_point` of many designs at once, on the batched stepper.
+
+    Returns the average input powers and settled spark lengths, and the first burst of
+    each design from a cold channel. Every design runs until all have settled, each
+    keeping the cycle it settled at. The channel model is the scalar one, and
+    ``packing`` goes to :func:`~thirdlight.solver.batched.pack`.
+    """
+    packed = batched.pack(machines, streamers=streamers, **packing)
+    frequency = np.array([m.driver.interrupter.frequency for m in machines])
+    spans = np.array([span(m) for m in machines])
+    gaps = 1.0 / frequency - spans
+    supplies = np.array([_supply(m) for m in machines])
+    floor = np.array([s.resolution for s in streamers])
+    x0 = np.zeros((machines[0].network.size, len(machines)))
+    reservoir = machines[0].bus.reservoir
+    if reservoir:
+        x0[-1] = supplies
+    seed, first = np.zeros(len(machines)), None
+    energy, length = np.zeros(len(machines)), np.zeros(len(machines))
+    live = np.ones(len(machines), dtype=bool)
+    for _ in range(cycles):
+        out = batched.run(packed, spans, x0, seed)
+        first = out if first is None else first
+        energy[live], length[live] = out.input_energy[live], out.peak_length[live]
+        cooled = np.array(
+            [
+                s.advance(held, 0.0, 0.0, g)
+                for s, held, g in zip(streamers, out.length, gaps)
+            ]
+        )
+        settled = np.abs(cooled - seed) <= rtol * np.maximum(cooled, floor)
+        seed = np.where(live, cooled, seed)
+        if reservoir:
+            charged = np.array(
+                [
+                    m.bus.recharged(v, supply, gap)
+                    for m, v, supply, gap in zip(
+                        machines, out.state[len(x0) - 1], supplies, gaps
+                    )
+                ]
+            )
+            settled &= np.abs(charged - x0[-1]) <= rtol * np.abs(x0[-1])
+            x0[-1] = np.where(live, charged, x0[-1])
+        live &= ~settled
+        if not live.any():
+            break
+    return energy * frequency, length, first
 
 
 def sweep(machine, streamer, buses, frequencies=None, rng=None):

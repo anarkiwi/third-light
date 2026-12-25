@@ -261,7 +261,8 @@ A trip latches until the next burst. The bridge stops at the next negative-going
 feedback crossing, after the gate delay, which is the clock edge of the usual
 flip-flop synchroniser; within `blanking` of the burst start it stops at once, as
 drivers do that hold the flip-flop's preset through the start of the burst. The
-batched stepper refuses a limiter as it refuses a streamer.
+batched stepper carries the same sense and latch, with the Wright omega function
+evaluated in the kernel.
 
 ### 3.3 GPU execution model
 
@@ -314,9 +315,17 @@ gateburner supplies the build, because device code cannot call an `@njit`
 dispatcher. `gateburner.kernels.source` compiles a function for the CPU where it
 stands and recompiles it for CUDA with every source it calls resolved to that one's
 device build. `backend.context` launches the batched stepper at the precision it was
-packed in. Its clock, totals and final state stay in double, as named in the
+packed in. Its clock, totals, final state and channel length stay in double, as named in the
 kernel's `wide` arguments. Sources take `nextafter`, `fmin` and `fmax` from
 gateburner, since no one spelling types on both targets.
+
+The batched stepper carries the scalar channel of §3.4. The channel's capacitance is
+already quantised into levels, and a level moves one row of the state matrix, so
+packing diagonalises every switch state at every level up to a stated reach and the
+kernel only changes which set it indexes. A run whose spark passes the reach is
+refused. The basis is therefore larger by the level count, which is logarithmic in the
+reach over the immaterial length and inverse in the level tolerance: hundreds of
+levels, so an arc batch is chunked to far fewer designs than the figure above.
 
 Precision: float64 for matrix assembly, inversion and eigen-solve; float32
 optional for stepping, gated by a conservation-of-energy check on a lossless test
@@ -1015,7 +1024,9 @@ black, pylint, PySpice (ngspice) for circuit cross-checks.
 | Objective | the machine built by hand at the same point; a rejected point is a wall | exact |
 | Batched stepper | every design's observables and final state against `simulate` | 1e-9, lands at 1e-12 |
 | Batched interval count | the intervals each design takes, against `simulate`'s own | exact |
-| Batched burst edges | the analytic edge index against `Interrupter.edges` | exact |
+| Batched burst edges | the padded edge table against `Interrupter.edges` | exact |
+| Batched arc | spark length, energies and state with a scalar channel, against `simulate` | 1e-9 |
+| Batched operating points | settled power and length of each design, against `operating_point` alone | 1e-6 |
 | Batched packing | every design the model does not carry rejected, by cause | exact |
 | Per-target build | each kernel compiled once, in dependency order, seeing its own siblings | exact |
 | Device build | every kernel of the CUDA build constructs, which needs no device | exact |
@@ -1098,9 +1109,8 @@ black, pylint, PySpice (ngspice) for circuit cross-checks.
 5b. Batched stepping: a design space packed design-major and stepped by one
    kernel with no Python in the interval loop. Done, on both targets. What the
    batched model does not carry is rejected at pack time rather than
-   approximated: a streamer, whose channel capacitance re-levels mid-run and
-   rebuilds the propagators; a caller's load callback; a MIDI schedule, which is
-   array data where a plain interrupter is four scalars; and any switch state
+   approximated: a grown channel, whose tree is not a scalar state; a caller's
+   load callback; and any switch state
    whose propagator fell back to Pade, which has no eigenbasis to pack. What no
    machine without a GPU can check is checked anyway: the CPU build, through the
    identical per-target mechanism of §3.3, reproduces `simulate` bit for bit and

@@ -9,7 +9,6 @@ import yaml
 
 from thirdlight.control import Driver, GateSequencer, Interrupter, Limiter, PhaseLead
 from thirdlight.machine import Machine
-from thirdlight.solver import batched
 
 # Current limit setpoints printed on Eastern Voltage Research schematic SC2073,
 # sheet 2: primary amperes against volts on the comparator reference.
@@ -155,11 +154,6 @@ def test_an_unreached_limiter_changes_nothing(base):
     free, held = limited(base, None).run(2e-5), base.run(2e-5)
     np.testing.assert_array_equal(held.primary_current, free.primary_current)
     assert held.sense.max() > 0.0
-
-
-def test_the_batched_stepper_refuses_a_limiter(base):
-    with pytest.raises(ValueError, match="design 0 carries a current limiter"):
-        batched.pack([base])
 
 
 def test_a_limiter_needs_a_positive_sense_network():

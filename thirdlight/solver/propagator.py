@@ -57,6 +57,9 @@ def _phi_one(z, s):
     return g
 
 
+COND_MAX = 1e8
+
+
 def _real(m):
     """Real part of a product whose imaginary part cancels, as a contiguous array."""
     return np.ascontiguousarray(m.real)
@@ -103,6 +106,16 @@ def _diagonalise(a, b, cond_max):
     return _Eigen(lam=lam, basis=basis, inverse=inverse, inverse_b=inverse @ b)
 
 
+def diagonalise(a, b, cond_max=COND_MAX):
+    """Eigenbases of stacked state spaces, and which of them are well enough conditioned."""
+    lam, basis = np.linalg.eig(a)
+    sound = np.linalg.cond(basis) < cond_max
+    inverse = np.linalg.inv(
+        np.where(sound[..., None, None], basis, np.eye(a.shape[-1]))
+    )
+    return _Eigen(lam=lam, basis=basis, inverse=inverse, inverse_b=inverse @ b), sound
+
+
 def _tabulate(a, b, step, levels):
     """(Phi, Gamma) at step/2^j from expm([[A, B], [0, 0]] s) = [[Phi, Gamma], [0, I]]."""
     n, p = b.shape
@@ -128,7 +141,7 @@ class Propagator:
         return self.eigen is not None
 
     @classmethod
-    def build(cls, a, b, step, cond_max=1e8, levels=32):
+    def build(cls, a, b, step, cond_max=COND_MAX, levels=32):
         """Propagator of dx/dt = A x + B u over nominal ``step``.
 
         ``b`` is a 1-D vector for a single input or (n, p) for p of them. The

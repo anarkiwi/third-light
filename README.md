@@ -171,6 +171,7 @@ docker build --target lint -t tl-lint . && docker run --rm tl-lint
 - [docs/schema.md](docs/schema.md): YAML design schema.
 - [docs/microbrute.md](docs/microbrute.md): case study of a commercial DRSSTC kit from its published documents.
 - [docs/drsstc3.md](docs/drsstc3.md): case study of a 2 m spark DRSSTC against its builder's measurements.
+- [docs/spark_load.md](docs/spark_load.md): the electrical load of a spark, simulated and compared with measurements.
 
 ## License
 

@@ -437,7 +437,8 @@ The default is Ward's short-burst pair, taken together: it is fitted to measurem
 of a coil, its capacitance agrees with the wires, and its bursts are the kind the
 model is used for. The spread of the table is real, since the load grows as a burst
 goes on, and a pair of constants cannot follow it. These are forum and builders'
-pages, one coil each, without stated uncertainty.
+pages, one coil each, without stated uncertainty. [spark_load.md](spark_load.md)
+simulates the load from air discharge constants and compares it with them.
 
 ### 3.4b Filament electrostatics of the discharge tree
 

@@ -37,6 +37,7 @@ machine = Machine.from_yaml("examples/drsstc.yaml")
 result = machine.run(200e-6)   # bridge, tank and modes, event stepped
 result.primary_current         # A, sampled at every step and switching instant
 result.top_voltage             # V
+result.sense                   # V held by driver.limiter, the overcurrent trip, if any
 ```
 
 ```python
@@ -162,6 +163,7 @@ docker build --target lint -t tl-lint . && docker run --rm tl-lint
 
 - [docs/design.md](docs/design.md): physics models, numerical core, validation plan, references.
 - [docs/schema.md](docs/schema.md): YAML design schema.
+- [docs/microbrute.md](docs/microbrute.md): case study of a commercial DRSSTC kit from its published documents.
 
 ## License
 

@@ -104,16 +104,83 @@ the real power.
 This is the main disagreement. The tuned model reaches 2.7 V on the sense
 capacitor and so trips at the 2.0 V setting, about 26 us into every pulse. Either
 the model's primary current is too high, by roughly a quarter, or the noted
-currents were taken at a higher setting. A scope trace of the primary current would
-decide it.
+currents were taken at a higher setting. The next section shows the assumed inputs
+are uncertain enough to account for it.
 
 The junction stays below 66 C in every case, under the assumed heatsink.
 
+## Spread over the assumptions
+
+`python examples/microbrute.py spread` varies nine uncertain inputs together, in a
+Sobol sample of 256 designs, at the longest pulse and highest rate (180 us, 150 Hz).
+The ranges are judgements, not measurements, so the counts below describe the ranges
+and are not probabilities for a real kit.
+
+| Input | Range |
+|---|---|
+| Primary leads, uH | 0.1 to 1.0 |
+| Primary loop resistance, ohm | 0.05 to 0.3 |
+| Gate path delay, us | 0.1 to 0.5 |
+| Mains and rectifier, ohm | 1 to 10 |
+| Secondary turns | 880 to 940 |
+| Breakout tip radius, mm | 0.2 to 2 |
+| Arc sustaining gradient, kV/cm | 1.5 to 3.0 |
+| Arc resistance, kohm | 110 to 440 |
+| Arc growth gain | 0.2 to 0.8 |
+
+| Result | 5 % | Median | 95 % |
+|---|---|---|---|
+| Peak current, no limit, A | 246 | 374 | 596 |
+| Peak sense, no limit, V | 1.7 | 3.4 | 6.4 |
+| Power, no limit, W | 305 | 573 | 1047 |
+| Arc, no limit, in | 16.2 | 21.9 | 28.1 |
+| Power at the 2.0 V limit, W | 14 | 36 | 340 |
+| Arc at the 2.0 V limit, in | 8.1 | 13.5 | 21.7 |
+
+Partial rank correlation of the unlimited results with the inputs that matter:
+
+| Input | Peak current | Power | Arc |
+|---|---|---|---|
+| Gate path delay | -0.73 | -0.84 | -0.82 |
+| Primary loop resistance | -0.49 | -0.31 | -0.79 |
+| Primary leads | 0.22 | 0.31 | 0.66 |
+| Arc sustaining gradient | 0.18 | 0.22 | -0.88 |
+| Arc growth gain | -0.39 | -0.20 | 0.26 |
+| Arc resistance | -0.12 | 0.05 | -0.45 |
+
+The mains and rectifier resistance, the tip radius and the secondary turns stay at
+0.2 or below.
+
+33 of the 256 designs never trip at the 2.0 V setting. They draw 231 to 429 W, and
+they are the only ones that draw more than 200 W with the limiter in place, so a kit
+that draws the noted 380 VA at that setting is one that does not trip, unless its power
+factor is below about 0.5. 15 of them also
+stay under 380 W and give a limited arc inside the claimed 15 to 20 in. All 33 have a
+gate delay of at least 0.28 us, above the 0.2 us assumed here, and most have short
+leads: a median of 0.27 uH against 0.60 for the rest.
+
+Those two inputs are enough with everything else as in the file. At 90 us and 100 Hz,
+with the 2.0 V limit:
+
+| Gate delay, us | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 |
+|---|---|---|---|---|---|
+| Peak current, 0.25 uH leads, A | 400 | 375 | 311 | 252 | 221 |
+| Trips | yes | yes | yes | no | no |
+| Arc, in | 9.4 | 11.2 | 18.5 | 19.7 | 17.6 |
+| Peak current, 0.5 uH leads, A | 353 | 349 | 318 | 285 | 260 |
+| Trips | yes | yes | yes | yes | yes |
+| Arc, in | 14.7 | 17.5 | 16.8 | 15.2 | 15.9 |
+
+So the mains currents, the arc length and the 2.0 V setting can all hold at once, with
+a gate path about twice as slow as assumed and short leads. That is a consistent
+explanation and not a measurement: a higher limit setting would still do as well.
+
 ## What would settle it
 
-In order of value: the primary current waveform over one pulse, the secondary's
-resonant frequency, the toroid's overall diameter, and the length of the primary
-leads.
+In order of value: the delay from a primary current zero to the bridge output
+switching, which a two-channel scope shows; the primary current waveform over one
+pulse, from the same trace; the length of the primary leads; the secondary's resonant
+frequency; and the toroid's overall diameter.
 
 ## Sources
 

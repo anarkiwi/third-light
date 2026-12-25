@@ -19,6 +19,7 @@ from thirdlight.em.losses import capacitor_esr
 from thirdlight.machine import Machine
 from thirdlight.solver import simulate
 from thirdlight.solver.stepping import Result
+from thirdlight.thermal.network import _retuned
 
 V_BUS = 340.0
 V_TEST = 600.0
@@ -143,11 +144,10 @@ def test_a_linear_fit_is_the_overlap_integral_of_the_transition(current, voltage
 
 
 def test_the_renesas_worked_example_lands_inside_five_percent():
-    """RBN75H125S1FP4 at 813 V, 13 A peak, 72 C and 10 kHz: [20] §5 reports 16.9 W.
+    """The RBN75H125S1FP4 operating point of [20] §5, from that note's own fit.
 
-    Its E_on 21 mJ and E_off 6 mJ at 75 A, 600 V and 150 C, with Kv 1.3 and
-    0.003/K, are the fit; only the sqrt2/pi sinusoidal average of its inverter
-    phase, which this model carries no equivalent of, is supplied here.
+    The mean of a sinusoidal inverter phase, which this model carries no equivalent
+    of, is supplied here.
     """
     fits = {"alpha": 3e-3, "v_test": 600.0, "tj_test": 150.0, "exponent": 1.3}
     device = Switch(
@@ -689,3 +689,20 @@ def test_the_example_machine_runs_its_junction_up_where_the_ripple_matters():
     rise = reference - machine.thermal.ambient
     assert abs(peak(thermal.WINDOWS) - reference) < 1e-4 * rise
     assert abs(peak(1) - reference) > 1e-3 * rise
+
+
+def test_a_retuned_machine_keeps_its_lead_inductance():
+    """Moving the winding temperature rebuilds the damping and no inductance."""
+    machine = small(tank={"tune": 1.0, "resistance": 0.05, "wiring": 1e-6})
+    warm = _retuned(machine, 80.0)
+    np.testing.assert_allclose(
+        warm.network.inductances, machine.network.inductances, rtol=1e-12
+    )
+
+
+def test_a_reservoir_machine_heats_like_a_stiff_one():
+    """The cycle starts from a charged bus, so a large reservoir dissipates alike."""
+    stiff = small().temperatures(passes=2)
+    large = small(bus={"capacitance": 1.0, "resistance": 1e-6}).temperatures(passes=2)
+    assert stiff.peak["igbt"] > 25.0
+    assert large.peak["igbt"] == pytest.approx(stiff.peak["igbt"], rel=1e-3)

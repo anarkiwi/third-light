@@ -12,7 +12,7 @@ import yaml
 
 from thirdlight import secondary
 from thirdlight.circuit import Bridge, Bus, Network, Switch, Tank, from_modes, tune
-from thirdlight.control import Driver, Interrupter, Melody, PhaseLead, Ramp
+from thirdlight.control import Driver, Interrupter, Limiter, Melody, PhaseLead, Ramp
 from thirdlight.discharge import Streamer, TreeChannel, breakout
 from thirdlight.em import inductance, losses
 from thirdlight.geometry import Design
@@ -49,10 +49,12 @@ def _driver(spec, frequency):
             else Melody(notes=tuple(map(tuple, notes)), **gating)
         )
     ramp = spec.pop("ramp", None)
+    limiter = spec.pop("limiter", None)
     return Driver(
         lead=lead,
         interrupter=gating,
         ramp=None if ramp is None else Ramp(**ramp),
+        limiter=None if limiter is None else Limiter(**limiter),
         **spec,
     )
 
@@ -151,7 +153,8 @@ class Machine:  # pylint: disable=too-many-instance-attributes
         primary = float(inductance.inductance_matrix(design.primary_rings()).sum())
         ratio = tank.pop("tune", None)
         if ratio is not None:
-            tank["capacitance"] = tune(primary, eigen.f[0], ratio)
+            loop = primary + tank.get("wiring", 0.0)
+            tank["capacitance"] = tune(loop, eigen.f[0], ratio)
         tank = Tank(**tank)
         return cls(
             design=design,

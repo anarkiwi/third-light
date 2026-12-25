@@ -132,3 +132,19 @@ def test_a_machine_reports_the_breakout_functional_of_its_electrode():
     assert hot.voltage < blunt.voltage
     thin = machine.breakout(density=0.8).voltage
     assert thin < hot.voltage
+
+
+def test_lead_inductance_joins_the_loop_but_not_the_coupling():
+    """Leads slow the primary and leave its mutual inductance to the modes alone."""
+    bare = small(tank={"capacitance": 1e-7, "resistance": 0.05})
+    wired = small(tank={"capacitance": 1e-7, "resistance": 0.05, "wiring": 1e-6})
+    before, after = bare.network.inductances, wired.network.inductances
+    assert after[0, 0] - before[0, 0] == pytest.approx(1e-6, rel=1e-9)
+    np.testing.assert_allclose(after[0, 1:], before[0, 1:], rtol=1e-12)
+
+
+def test_a_tuned_tank_allows_for_its_leads():
+    """``tune`` places the resonance of the whole loop, leads included."""
+    wired = small(tank={"tune": 1.0, "resistance": 0.05, "wiring": 1e-6})
+    loop = wired.network.inductances[0, 0] * wired.tank.capacitance
+    assert 1.0 / (2.0 * math.pi * math.sqrt(loop)) == pytest.approx(wired.frequency)

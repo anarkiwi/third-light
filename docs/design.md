@@ -241,6 +241,28 @@ shows on hard switching. Diagonalising rather than tabulating keeps that
 exactness at the event instants, where the tabulated scheme is only accurate
 to h/2^J.
 
+### 3.2a Overcurrent limiter
+
+A burdened current transformer drives a diode bridge into a hold capacitor and
+its bleed, and a comparator trips on the held voltage. The burden reflects into
+the primary as its resistance over the turns ratio squared, far below the tank's
+own, so the sense is an observer of i_p and not a state of the network: no
+propagator changes and the current is untouched until the trip. The bridge
+current is the Shockley law of two junctions in series with the burden, whose
+closed form is a Wright omega function; the capacitor advances over each interval
+by the midpoint rule on the current the integrator already has at both ends.
+
+The held voltage lags the current by several cycles, because the diodes charge
+the capacitor through the burden for only part of each half cycle. A current that
+climbs through the setpoint therefore peaks above it, which a bare threshold on
+i_p would miss.
+
+A trip latches until the next burst. The bridge stops at the next negative-going
+feedback crossing, after the gate delay, which is the clock edge of the usual
+flip-flop synchroniser; within `blanking` of the burst start it stops at once, as
+drivers do that hold the flip-flop's preset through the start of the burst. The
+batched stepper refuses a limiter as it refuses a streamer.
+
 ### 3.3 GPU execution model
 
 Two paths, same algorithm:
@@ -943,6 +965,7 @@ black, pylint, PySpice (ngspice) for circuit cross-checks.
 | Streamer branch equations | dv_m/dt = (i_m - i_s)/c_m per mode, dv_s/dt = i_s/C_s | 1e-12 rel |
 | Burst energy ledger | bus energy in against dissipation and storage | 1e-4, first order in h |
 | Channel capacitance levels | settled length against 10x finer quantisation | 5e-3 |
+| Overcurrent sense | setpoint table on Eastern Voltage Research schematic SC2073, 250 A to 1 kA | 10 %, stock diode constants |
 | Spark length vs power | published DRSSTC k = 1.2..2.1 in/sqrt(W) [12], [13], [14] | inside the band, §3.4a |
 | Filament potential | `scipy.integrate.quad` of the point-charge integral along the segment | 1e-10 rel, lands at 4e-16 |
 | Distant filament | the point charge 1/(4 pi eps0 d), second order in L/d | 4.2e-4, 4.2e-6, 4.2e-8 at d/L = 10, 100, 1000 |

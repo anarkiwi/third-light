@@ -114,6 +114,11 @@ def _reject(machines):
                 f"design {d} carries a streamer, whose channel capacitance re-levels "
                 "mid-run and rebuilds the propagators"
             )
+        if machine.driver.limiter is not None:
+            raise ValueError(
+                f"design {d} carries a current limiter, whose sense is integrated "
+                "beside the network rather than in it"
+            )
         gating = machine.driver.interrupter
         if gating is not None and not isinstance(gating, Interrupter):
             raise ValueError(
@@ -174,8 +179,8 @@ def pack(machines, dtype=np.float64, load=None):
     """Batch constants of ``machines``, each stepped at its own :attr:`Machine.step`.
 
     ``load`` exists only to be refused: a top-node injection is an arbitrary
-    Python callable and has no place in the kernel. Streamers, melodies, designs
-    of disagreeing shape and inexact propagators are refused too.
+    Python callable and has no place in the kernel. Streamers, limiters, melodies,
+    designs of disagreeing shape and inexact propagators are refused too.
     """
     if load is not None:
         raise ValueError(

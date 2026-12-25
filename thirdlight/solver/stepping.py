@@ -26,7 +26,8 @@ class Result:  # pylint: disable=too-many-instance-attributes
 
     ``channel_state`` is the channel model's own state where the run had one: a
     length for the scalar model and the surviving tree for a grown one, which is
-    what the next burst carries over.
+    what the next burst carries over. ``sense`` is the voltage the driver's limiter
+    holds, zero without one.
     """
 
     t: np.ndarray
@@ -40,6 +41,7 @@ class Result:  # pylint: disable=too-many-instance-attributes
     loss: np.ndarray
     resistance: np.ndarray | None = None
     channel_state: Any = None
+    sense: np.ndarray | None = None
 
     def __len__(self):
         return len(self.t)
@@ -173,13 +175,12 @@ def _bracket(value, span, sign, halvings=60):
 def _crossing(prop, ends, u, functional, span, sign):
     """First time in [0, span) at which c.x + d leaves the half plane of ``sign``.
 
-    A functional already on the far side because a switch made it discontinuous
-    is due at once. One sitting exactly on its zero is not: the primary current
-    is pinned there by the commutation that just happened, and the polarity the
-    bridge took leaves it in the admissible direction, so the crossing due is the
-    one it comes back to. Returning that instant as zero would leave the step
-    unable to advance at all. Both ends of the span are supplied, since the
-    caller needs the far one anyway.
+    A functional already on the far side because a switch made it discontinuous is
+    due at once. One sitting exactly on its zero is not: a commutation pins the
+    primary current there and the new bridge polarity moves it in the admissible
+    direction, so the crossing due is the one it comes back to. Returning that
+    instant as zero would leave the step unable to advance at all. Both ends of the
+    span are supplied, since the caller needs the far one anyway.
     """
     x, x_end = ends
     c, d = functional
@@ -321,7 +322,7 @@ class _Channel:  # pylint: disable=too-many-instance-attributes
         self.state = self.model.advance(self.state, voltage, margin, dt, current)
 
 
-def simulate(  # pylint: disable=too-many-statements
+def simulate(  # pylint: disable=too-many-statements,too-many-branches
     network,
     driver,
     duration,
@@ -351,6 +352,7 @@ def simulate(  # pylint: disable=too-many-statements
     if driver.interrupter is not None:
         seq.burst(0.0, bool(driver.interrupter.active(0.0)))
     sign_i, sign_fb, edge = 0.0, 0.0, 0
+    limiter, sense = driver.limiter, 0.0
     t = 0.0
     x = np.zeros(network.size)
     if x0 is not None:
@@ -380,6 +382,7 @@ def simulate(  # pylint: disable=too-many-statements
                 channel.capacitance,
                 channel.loss,
                 channel.resistance,
+                sense,
             )
         )
         if t >= duration:
@@ -402,16 +405,22 @@ def simulate(  # pylint: disable=too-many-statements
                 if shortened < span:
                     span, ends = shortened, (x, prop.advance(x, u, shortened))
         first = min(span, hit_i)
+        before = x[0]
         x = ends[1] if first == span else prop.advance(x, u, first)
         channel.grow(x, top, first)
         t += first
+        if limiter is not None:
+            sense = limiter.advance(sense, before, x[0], first)
+            if sense >= limiter.threshold:
+                seq.overcurrent(t)
         if first == hit_i:
             sign_i = 0.0
             x = x.copy()
             x[0] = 0.0
         elif sign_fb == 0.0:
             sign_fb = np.sign(lead[0] @ x + lead[1])
-    times, states, gates, rows, inputs, lengths, channels, losses, ohmic = zip(*history)
+    columns = zip(*history)
+    times, states, gates, rows, inputs, lengths, channels, losses, ohmic, held = columns
     return Result(
         t=np.array(times),
         x=np.array(states),
@@ -424,4 +433,5 @@ def simulate(  # pylint: disable=too-many-statements
         loss=np.array(losses),
         resistance=np.array(ohmic),
         channel_state=channel.state,
+        sense=np.array(held),
     )

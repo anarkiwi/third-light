@@ -51,6 +51,7 @@ are resolved against the first secondary mode at load time. Key names avoid bare
 | `tank.resistance` | primary loop resistance including tank ESR, ohm |
 | `tank.dissipation_factor` | tank capacitor DF, default 0. Its ESR, DF/(omega C) at the driven resonance, is separated out of `tank.resistance` for the loss ledger rather than added to it, and is capped at it |
 | `tank.inductance` | override the primary inductance taken from the geometry |
+| `tank.wiring` | inductance of the primary leads, H, default 0; in series with the primary, uncoupled to the secondary, and included when `tank.tune` sets the capacitance |
 | `bus.capacitance` | DC bus reservoir, F; omit for a stiff bus held at the driver's voltage |
 | `bus.resistance` | rectifier and mains series resistance, ohm; positive with a reservoir |
 | `bridge.igbt.v0`, `bridge.igbt.r` | IGBT knee voltage and slope resistance |
@@ -77,6 +78,12 @@ are resolved against the first secondary mode at load time. Key names avoid bare
 | `driver.dead_time` | dead time inserted at each polarity reversal, s |
 | `driver.bus` | flat bus voltage, V, when there is no ramp |
 | `driver.ramp.initial`, `.final`, `.rise` | QCW bus envelope measured from each burst start |
+| `driver.limiter.threshold` | overcurrent comparator reference, V on the hold capacitor; `Limiter.held` gives the voltage a steady current reaches |
+| `driver.limiter.burden` | current-transformer burden resistance, ohm |
+| `driver.limiter.ratio` | current-transformer turns ratio, default 100 |
+| `driver.limiter.capacitance`, `.bleed` | hold capacitor, F, and the resistor across it, ohm |
+| `driver.limiter.blanking` | time from the burst start within which a trip stops the bridge at once rather than at the next crossing, s, default 0 |
+| `driver.limiter.saturation`, `.thermal`, `.ohmic` | rectifier diode saturation current, A, emission coefficient times thermal voltage, V, and series resistance, ohm; default a 1N4148 |
 | `driver.interrupter.on_time` | burst length, s |
 | `driver.interrupter.frequency` | bursts per second |
 | `driver.interrupter.notes` | in place of `frequency`: `[[start, duration, midi note], ...]` |

@@ -14,7 +14,7 @@ FREAU_COEFFICIENT = 1.7 * 0.0254
 
 
 def freau_length(power, coefficient=FREAU_COEFFICIENT):
-    """Spark length from average input power, L = k sqrt(P); Freau's law at k = 1.7 in/sqrt(W)."""
+    """Spark length from average input power, L = k sqrt(P); Freau's law by default."""
     return coefficient * np.sqrt(np.asarray(power, dtype=float))
 
 
@@ -23,14 +23,34 @@ def inches_per_root_watt(power, length):
     return np.asarray(length, dtype=float) / np.sqrt(np.asarray(power)) / 0.0254
 
 
-def burst(machine, streamer, length=0.0, tail=5.0, rng=None):
+def burst(machine, streamer, length=0.0, tail=5.0, rng=None, bus=None):
     """One burst from a cold circuit and a channel seeded with ``length``.
+
+    A bus reservoir starts at ``bus`` volts, fully charged by default.
 
     It runs ``tail`` resonant periods past the burst's end, far enough for the
     tank to ring down and return what it holds to the bus. ``rng`` is the
     randomness of a grown channel, and nothing to the scalar model.
     """
-    return machine.run(span(machine, tail), streamer=streamer, length0=length, rng=rng)
+    x0 = None
+    if machine.bus.reservoir:
+        x0 = np.zeros(machine.network.size)
+        x0[-1] = _supply(machine) if bus is None else bus
+    return machine.run(
+        span(machine, tail), x0=x0, streamer=streamer, length0=length, rng=rng
+    )
+
+
+def _supply(machine):
+    """Supply the bus reservoir charges from between bursts, V."""
+    return machine.driver.supply(machine.driver.interrupter.period)
+
+
+def recharge(machine, result, gap):
+    """Bus voltage the next burst starts from, or None on a stiff bus."""
+    if not machine.bus.reservoir:
+        return None
+    return machine.bus.recharged(result.bus_voltage[-1], _supply(machine), gap)
 
 
 def span(machine, tail=5.0):
@@ -43,17 +63,22 @@ def operating_point(machine, streamer, cycles=8, rtol=1e-3, rng=None):
 
     What carries over is the model's own state, a length for the scalar model and
     the surviving tree for a grown one, cooled through the gap by one undriven
-    step of the model itself.
+    step of the model itself, and the charge of a bus reservoir.
     """
     interrupter = machine.driver.interrupter
     gap = interrupter.period - span(machine)
-    state, length, result = 0.0, 0.0, None
+    state, length, result, bus = 0.0, 0.0, None, None
     for _ in range(cycles):
-        result = burst(machine, streamer, state, rng=rng)
+        result = burst(machine, streamer, state, rng=rng, bus=bus)
         state = streamer.advance(result.channel_state, 0.0, 0.0, gap)
         seed = streamer.extent(state)
         settled = abs(seed - length) <= rtol * max(seed, streamer.resolution)
         length = seed
+        charged = recharge(machine, result, gap)
+        if charged is not None:
+            start = result.bus_voltage[0]
+            settled = settled and abs(charged - start) <= rtol * abs(start)
+            bus = charged
         if settled:
             break
     return result.input_energy * interrupter.frequency, float(result.length.max())

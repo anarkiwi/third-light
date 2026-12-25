@@ -6,11 +6,6 @@ import pytest
 from thirdlight import backend
 
 
-@backend.kernel
-def _twice(x):
-    return 2.0 * x
-
-
 @pytest.fixture(name="clear_cuda_cache", autouse=True)
 def _clear_cuda_cache():
     backend.cuda_available.cache_clear()
@@ -18,12 +13,11 @@ def _clear_cuda_cache():
     backend.cuda_available.cache_clear()
 
 
-def test_kernel_compiles_and_runs():
-    assert _twice(2.5) == pytest.approx(5.0)
-
-
-def test_device_build_does_not_need_a_device():
-    assert backend.device(_twice) is backend.device(_twice)
+@pytest.mark.parametrize("dtype, single", [(np.float32, True), (np.float64, False)])
+def test_context_follows_the_backend_and_dtype(monkeypatch, dtype, single):
+    monkeypatch.setenv("THIRDLIGHT_BACKEND", "cpu")
+    ctx = backend.context(dtype)
+    assert (ctx.device, ctx.real) == ("cpu", np.float32 if single else np.float64)
 
 
 def test_selected_honours_explicit_cpu(monkeypatch):

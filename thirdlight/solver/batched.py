@@ -12,19 +12,24 @@ a kernel, complex data is carried as separate real and imaginary arrays, and the
 design indexes the last axis.
 """
 
-import functools
 import math
 from dataclasses import dataclass
-from types import FunctionType
 
 import numpy as np
-import numba
+from gateburner.kernels import Kernel, fmax, fmin, nextafter, source
 
 from thirdlight import backend
-from thirdlight.backend import kernel
 from thirdlight.circuit.devices import STATES, polarity
 from thirdlight.control.interrupter import Interrupter
-from thirdlight.solver import kernels
+from thirdlight.solver.kernels import (
+    SERIES,
+    advance,
+    bisect,
+    inject,
+    modal,
+    restore,
+    row,
+)
 from thirdlight.solver.propagator import Propagator
 
 STEP, GAIN, TAU, DELAY, DEAD, BUS = 0, 1, 2, 3, 4, 5
@@ -37,7 +42,6 @@ _XTOL = 1e-14
 _GATES = (-1, 0, 1)
 _SIGNS = (-1.0, 0.0, 1.0)
 _WORK = 11
-_BLOCK = 64
 
 
 @dataclass(frozen=True)
@@ -218,7 +222,7 @@ def pack(machines, dtype=np.float64, load=None):
             dtype,
         ),
         drive=_stack([_drive(m, dtype) for m in machines], dtype),
-        series=np.asarray(kernels.SERIES, dtype),
+        series=np.asarray(SERIES, dtype),
         size=nets[0].size,
         loops=nets[0].loops,
         inputs=nets[0].b.shape[-1],
@@ -227,6 +231,7 @@ def pack(machines, dtype=np.float64, load=None):
     )
 
 
+@source
 def _edge_time(edge, period, on_time, duration):
     """Time of interrupter edge ``edge``, or infinity once it passes ``duration``.
 
@@ -237,9 +242,8 @@ def _edge_time(edge, period, on_time, duration):
     return when if when <= duration else math.inf
 
 
-def _supply(  # pylint: disable=undefined-variable
-    t, burst_start, bus, initial, final, rise, ramped
-):
+@source
+def _supply(t, burst_start, bus, initial, final, rise, ramped):
     """Supply voltage at ``t``, from the ramp measured since the burst start."""
     if not ramped:
         return bus
@@ -248,6 +252,7 @@ def _supply(  # pylint: disable=undefined-variable
     return initial + (final - initial) * fmin(fmax((t - burst_start) / rise, 0.0), 1.0)
 
 
+@source
 def _fire(t, gate, count, t0, g0, t1, g1):
     """Apply every queued gate transition due at or before ``t``."""
     while count > 0 and t0 <= t:
@@ -257,6 +262,7 @@ def _fire(t, gate, count, t0, g0, t1, g1):
     return gate, count, t0, g0, t1, g1
 
 
+@source
 def _queue(t, sign, gate, count, t0, g0, t1, g1, delay, dead):
     """Queue a comparator crossing to ``sign``, superseding any stale command.
 
@@ -279,6 +285,7 @@ def _queue(t, sign, gate, count, t0, g0, t1, g1, delay, dead):
     return 1, due, target, math.inf, 0
 
 
+@source
 def _conduction(a0, b0, rows, offsets, x, u, gate, size, inputs, d):
     """Polarity a blocked bridge starts to conduct with, or 0 while it stays blocked.
 
@@ -299,7 +306,8 @@ def _conduction(a0, b0, rows, offsets, x, u, gate, size, inputs, d):
     return 0.0
 
 
-def _step_design(  # pylint: disable=too-many-branches,too-many-statements,undefined-variable
+@source
+def _step_design(  # pylint: disable=too-many-branches,too-many-statements
     lam_re,
     lam_im,
     basis_re,
@@ -499,201 +507,7 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements,undef
         state[i, d] = x[i, d]
 
 
-_SOURCES = (_edge_time, _supply, _fire, _queue, _conduction, _step_design)
-
-
-def build(compile_):
-    """Compile the stepper sources for one target, over that target's own kernels.
-
-    Same rebinding as :func:`thirdlight.solver.kernels.build`, with the scope
-    seeded from the kernel set built for the same target.
-    """
-    scope = kernels.build(compile_)
-    scope.update(backend.primitives(compile_))
-    scope.update(
-        {
-            "__name__": __name__,
-            "__file__": __file__,
-            "math": math,
-            "STEP": STEP,
-            "GAIN": GAIN,
-            "TAU": TAU,
-            "DELAY": DELAY,
-            "DEAD": DEAD,
-            "BUS": BUS,
-            "ON_TIME": ON_TIME,
-            "PERIOD": PERIOD,
-            "INITIAL": INITIAL,
-            "FINAL": FINAL,
-            "RISE": RISE,
-            "GATED": GATED,
-            "RAMPED": RAMPED,
-            "_XTOL": _XTOL,
-        }
-    )
-    built = {}
-    for func in _SOURCES:
-        rebound = FunctionType(
-            func.__code__, scope, func.__name__, func.__defaults__, func.__closure__
-        )
-        scope[func.__name__] = built[func.__name__] = compile_(rebound)
-    return built
-
-
-CPU = build(kernel)
-_edge_time = CPU["_edge_time"]
-_supply = CPU["_supply"]
-_fire = CPU["_fire"]
-_queue = CPU["_queue"]
-_conduction = CPU["_conduction"]
-_step_design = CPU["_step_design"]
-
-
-@numba.njit(parallel=True, cache=True)
-def _run_batch(
-    lam_re,
-    lam_im,
-    basis_re,
-    basis_im,
-    inverse_re,
-    inverse_im,
-    inject_re,
-    inject_im,
-    a0,
-    b0,
-    resist,
-    rows,
-    offsets,
-    drive,
-    sigma,
-    series,
-    size,
-    loops,
-    inputs,
-    reservoir,
-    duration,
-    work,
-    u,
-    totals,
-    steps,
-    state,
-):
-    """Step every design of the batch, one thread per design."""
-    for d in numba.prange(work.shape[2]):  # pylint: disable=not-an-iterable
-        _step_design(
-            lam_re,
-            lam_im,
-            basis_re,
-            basis_im,
-            inverse_re,
-            inverse_im,
-            inject_re,
-            inject_im,
-            a0,
-            b0,
-            resist,
-            rows,
-            offsets,
-            drive,
-            sigma,
-            series,
-            size,
-            loops,
-            inputs,
-            reservoir,
-            duration,
-            work,
-            u,
-            totals,
-            steps,
-            state,
-            d,
-        )
-
-
-@functools.lru_cache(maxsize=1)
-def _run_grid():
-    """The CUDA launch kernel over the device build, one thread per design."""
-    from numba import cuda  # pylint: disable=import-outside-toplevel
-
-    step_design = build(backend.device)["_step_design"]
-
-    @cuda.jit
-    def grid(
-        lam_re,
-        lam_im,
-        basis_re,
-        basis_im,
-        inverse_re,
-        inverse_im,
-        inject_re,
-        inject_im,
-        a0,
-        b0,
-        resist,
-        rows,
-        offsets,
-        drive,
-        sigma,
-        series,
-        size,
-        loops,
-        inputs,
-        reservoir,
-        duration,
-        work,
-        u,
-        totals,
-        steps,
-        state,
-    ):
-        """Step the design this thread indexes, if the grid overhangs the batch."""
-        d = cuda.grid(1)  # pylint: disable=no-value-for-parameter
-        if d < work.shape[2]:
-            step_design(
-                lam_re,
-                lam_im,
-                basis_re,
-                basis_im,
-                inverse_re,
-                inverse_im,
-                inject_re,
-                inject_im,
-                a0,
-                b0,
-                resist,
-                rows,
-                offsets,
-                drive,
-                sigma,
-                series,
-                size,
-                loops,
-                inputs,
-                reservoir,
-                duration,
-                work,
-                u,
-                totals,
-                steps,
-                state,
-                d,
-            )
-
-    return grid
-
-
-def _on_device(constants, scratch):
-    """Run the batch on the GPU, returning host copies of the scratch buffers."""
-    from numba import cuda  # pylint: disable=import-outside-toplevel
-
-    moved = tuple(
-        cuda.to_device(a) if isinstance(a, np.ndarray) else a for a in constants
-    )
-    buffers = tuple(cuda.to_device(a) for a in scratch)
-    blocks = (scratch[0].shape[2] + _BLOCK - 1) // _BLOCK
-    _run_grid()[blocks, _BLOCK](*moved, *buffers)
-    return tuple(b.copy_to_host() for b in buffers)
+_STEP = Kernel(_step_design, wide=("duration", "totals", "state"))
 
 
 def run(packed, duration):
@@ -718,7 +532,7 @@ def run(packed, duration):
         packed.rows,
         packed.offsets,
         packed.drive,
-        POLARITY,
+        POLARITY.astype(packed.dtype),
         packed.series,
         packed.size,
         packed.loops,
@@ -726,18 +540,17 @@ def run(packed, duration):
         packed.reservoir,
         float(duration),
     )
-    scratch = (
-        np.zeros((_WORK, packed.size, designs), dtype=packed.dtype),
-        np.zeros((packed.inputs, designs), dtype=packed.dtype),
-        np.zeros((4, designs)),
-        np.zeros(designs, dtype=np.int64),
-        np.zeros((packed.size, designs)),
-    )
-    if backend.selected() == "cuda":
-        scratch = _on_device(constants, scratch)
-    else:
-        _run_batch(*constants, *scratch)
-    _, _, totals, steps, state = scratch
+    ctx = backend.context(packed.dtype)
+    xp = ctx.xp
+    work = xp.zeros((_WORK, packed.size, designs), packed.dtype)
+    inputs = xp.zeros((packed.inputs, designs), packed.dtype)
+    totals, state = xp.zeros((4, designs)), xp.zeros((packed.size, designs))
+    steps = xp.zeros(designs, np.int64)
+    resident = [
+        ctx.asarray(a, a.dtype) if isinstance(a, np.ndarray) else a for a in constants
+    ]
+    ctx.launch(_STEP, designs, *resident, work, inputs, totals, steps, state)
+    totals, steps, state = ctx.host(totals), ctx.host(steps), ctx.host(state)
     return Batched(
         peak_current=totals[0],
         peak_voltage=totals[1],

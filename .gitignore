@@ -8,3 +8,4 @@ coverage.xml
 .pytest_cache/
 .numba_cache/
 artifacts/
+.gateburner/

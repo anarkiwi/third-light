@@ -5,14 +5,13 @@ m = k^2, not the modulus k.
 """
 
 import math
-
-from thirdlight.backend import kernel
+from gateburner.kernels import source
 
 _MAX_ITER = 16
 _TOL = 1e-17
 
 
-@kernel
+@source
 def ellipke(m):
     """Return (K(m), E(m)) for 0 <= m < 1 via the AGM recurrence."""
     a = 1.0
@@ -30,13 +29,13 @@ def ellipke(m):
     return k, k * (1.0 - s)
 
 
-@kernel
+@source
 def ellipk(m):
     """Complete elliptic integral of the first kind."""
     return ellipke(m)[0]
 
 
-@kernel
+@source
 def ellipe(m):
     """Complete elliptic integral of the second kind."""
     return ellipke(m)[1]

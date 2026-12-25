@@ -5,13 +5,12 @@ Run ``python examples/microbrute.py [study ...]``; no argument runs every study.
 
 import argparse
 import copy
-from concurrent.futures import ProcessPoolExecutor
-from multiprocessing import get_context
 from pathlib import Path
 
+import gateburner
+import numba
 import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
 from thirdlight import batch, io
 from thirdlight.discharge import calibration
@@ -80,8 +79,13 @@ def study(name, spec, workers):
     observer = temperature if name == "mains" else observe
     points, variants = zip(*batch.expand(copy.deepcopy(spec), STUDIES[name]))
     jobs = [(variant, observer) for variant in variants]
-    with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
-        rows = list(tqdm(pool.map(_row, jobs), total=len(jobs), desc=name))
+    rows = gateburner.map(
+        _row,
+        jobs,
+        workers=workers,
+        initializer=numba.set_num_threads,
+        initargs=(1,),
+    )
     return pd.concat([pd.DataFrame(points), pd.DataFrame(rows)], axis=1)
 
 

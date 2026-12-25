@@ -310,18 +310,13 @@ Numba's CPU and CUDA targets do not share a namespace, so kernels are
 dispatched per backend and only the library-level linear algebra is
 namespace-generic.
 
-"One source" is a build rather than a decorator, because device code cannot call
-an `@njit` dispatcher: compiling a device function that calls one, or that calls
-another device function by dispatcher reference, fails before typing. The kernel
-bodies are therefore left undecorated and call their siblings by bare name, and a
-builder rebinds each onto a namespace carrying that target's siblings compiled so
-far, so a target's call tree closes over itself. The CPU build keeps its on-disk
-cache through the rebinding, which matters because the batched kernel costs 38 s
-to compile cold and 7.7 s warm; the rebound functions must carry the module's own
-`__name__` and `__file__` for that, or the first run writes a cache the next one
-cannot load. The handful of names with no common spelling are bound the same way:
-`nextafter` is NumPy's on the CPU and libdevice's on the GPU, neither being
-callable from the other's target.
+gateburner supplies the build, because device code cannot call an `@njit`
+dispatcher. `gateburner.kernels.source` compiles a function for the CPU where it
+stands and recompiles it for CUDA with every source it calls resolved to that one's
+device build. `backend.context` launches the batched stepper at the precision it was
+packed in. Its clock, totals and final state stay in double, as named in the
+kernel's `wide` arguments. Sources take `nextafter`, `fmin` and `fmax` from
+gateburner, since no one spelling types on both targets.
 
 Precision: float64 for matrix assembly, inversion and eigen-solve; float32
 optional for stepping, gated by a conservation-of-energy check on a lossless test
@@ -905,7 +900,7 @@ voltages, so each channel need only cover its own coil's reach.
 
 ```
 thirdlight/
-  backend.py       array-namespace handle and njit/cuda.jit kernel dispatch
+  backend.py       array-namespace handle and kernel launch context
   geometry.py      coil, primary, top-load and ground descriptions; discretisation
   em/inductance.py ring mutual/self inductance kernels, L matrix
   em/capacitance.py ring-charge MoM, P/C matrices, surface field

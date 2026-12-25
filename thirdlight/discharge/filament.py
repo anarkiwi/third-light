@@ -14,7 +14,9 @@ import numba
 import numpy as np
 from scipy.constants import epsilon_0
 
-from thirdlight.backend import array_namespace, asnumpy, kernel
+from gateburner.kernels import host, source
+
+from thirdlight.backend import array_namespace, asnumpy
 from thirdlight.em.capacitance import (
     _cho_solve,
     lumped_capacitance,
@@ -25,7 +27,7 @@ from thirdlight.em.capacitance import (
 _FOUR_PI_EPS0 = 4.0 * math.pi * epsilon_0
 
 
-@kernel
+@source
 def filament_potential(r1, r2, L):
     """Uniform line charge of length ``L`` seen at distances ``r1``, ``r2`` from its ends.
 
@@ -37,13 +39,13 @@ def filament_potential(r1, r2, L):
     return math.log((s + L) / (s - L)) / (_FOUR_PI_EPS0 * L)
 
 
-@kernel
+@source
 def distance(px, py, pz, qx, qy, qz):
     """Euclidean distance between two points."""
     return math.sqrt((px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2)
 
 
-@kernel
+@source
 def potential_segment(px, py, pz, ax, ay, az, bx, by, bz):
     """Potential at (px, py, pz) per unit total charge on the segment a to b."""
     return filament_potential(
@@ -53,7 +55,7 @@ def potential_segment(px, py, pz, ax, ay, az, bx, by, bz):
     )
 
 
-@kernel
+@source
 def self_potential_segment(L, rw):
     """Singular diagonal: the wire surface at the midpoint, r1 = r2 = sqrt(L^2/4 + rw^2).
 
@@ -68,7 +70,7 @@ def self_potential_segment(L, rw):
     )
 
 
-@numba.njit(cache=True, parallel=True)
+@host(parallel=True)
 def _assemble(start, end, mid, length, rw, ground):
     """Symmetric segment-segment potential coefficient matrix, point matched at midpoints.
 
@@ -100,7 +102,7 @@ def _assemble(start, end, mid, length, rw, ground):
     return out
 
 
-@numba.njit(cache=True, parallel=True)
+@host(parallel=True)
 def _assemble_mixed(a, z, mid, ground):
     """Ring-to-segment block: an axisymmetric ring potential at each segment midpoint.
 
@@ -118,7 +120,7 @@ def _assemble_mixed(a, z, mid, ground):
     return out
 
 
-@numba.njit(cache=True)
+@host
 def _path_sums(parent, element):
     """Forward prefix-add of ``element`` along parents: O(n) root-to-node sums."""
     out = element.copy()
@@ -127,7 +129,7 @@ def _path_sums(parent, element):
     return out
 
 
-@numba.njit(cache=True)
+@host
 def _subtree_sums(parent, q):
     """Reverse scatter-add of ``q`` onto parents: O(n) subtree sums, root total in slot 0."""
     out = q.copy()

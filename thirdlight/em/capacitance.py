@@ -12,14 +12,16 @@ import numba
 import numpy as np
 from scipy.constants import epsilon_0
 
-from thirdlight.backend import array_namespace, asnumpy, cholesky, kernel
+from gateburner.kernels import host, source
+
+from thirdlight.backend import array_namespace, asnumpy, cholesky
 from thirdlight.em.elliptic import ellipk
 from thirdlight.geometry import Rings, Sphere
 
 _FOUR_PI2_EPS0 = 4.0 * math.pi * math.pi * epsilon_0
 
 
-@kernel
+@source
 def potential_ring(r, z_field, a, z_source):
     """Potential at (r, z_field) per unit charge on a coaxial ring (a, z_source).
 
@@ -32,13 +34,13 @@ def potential_ring(r, z_field, a, z_source):
     return 2.0 * ellipk(4.0 * r * a / s) / (_FOUR_PI2_EPS0 * math.sqrt(s))
 
 
-@kernel
+@source
 def self_potential(a, rw):
     """Singular diagonal: thin torus of capacitance 4 pi^2 eps0 a / ln(8 a / rw)."""
     return math.log(8.0 * a / rw) / (_FOUR_PI2_EPS0 * a)
 
 
-@numba.njit(cache=True, parallel=True)
+@host(parallel=True)
 def _assemble(f, zi, ground):
     """Symmetric potential coefficient matrix from stacked (a, z, rw) rows.
 

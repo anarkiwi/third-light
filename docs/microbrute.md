@@ -6,6 +6,7 @@ design is [examples/microbrute.yaml](../examples/microbrute.yaml), and
 ```sh
 python examples/microbrute.py            # every table below
 python examples/microbrute.py tuning     # one of them
+python examples/microbrute_gate.py       # the gate path and mains input, in ngspice
 ```
 
 regenerates the numbers. Nothing in the model is fitted to the kit. No independent
@@ -22,12 +23,15 @@ They test whether the model is plausible on this coil and do not validate it.
 - **Pulse width.** With no limit in play the arc stops growing beyond about 60 us while
   the power keeps rising, as the manual describes.
 - **Disagreement.** With the inputs as assumed, the model trips on every pulse of 30 us or
-  more at 2.0 V and draws 56 W at the highest rate. The schematic notes 380 VA.
-- **Likely reason.** The gate path delay is a guess and matters most. At 0.4 us rather
-  than 0.2, with 0.25 uH leads, the kit does not trip and its arc is 19.7 in. ngspice
-  gives the same result from the same components.
-- **Still open.** A higher limiter setting would explain the currents too. A scope trace of
-  the primary current against the bridge output would tell the two apart.
+  more at 2.0 V and draws 56 W at the highest rate. The schematic notes 3.30 A, which
+  through the doubler is about 195 W.
+- **Likely reason.** The assumed gate path delay of 0.2 us is too short. The parts give
+  0.26 to 0.28 us with the gate transformer the manual describes and 0.32 to 0.38 with the
+  one the schematic does. The kit stops tripping from 0.32 us with 0.25 uH leads, and
+  pulses of about 100 us then draw both noted currents.
+- **Still open.** Which transformer a kit has, how tightly it is wound and how long its
+  leads are. A higher limiter setting would explain the currents too. A scope trace of the
+  primary current against the bridge output would tell them apart.
 
 ## Inputs
 
@@ -46,7 +50,7 @@ They test whether the model is plausible on this coil and do not validate it.
 | Limiter blanking | 16 us, R2 C2 into a 74HC14 | derived | [3] sheet 1 |
 | Primary leads | 0.5 uH, uncoupled | assumed | |
 | Primary loop resistance | 0.15 ohm | assumed | |
-| Gate path delay | 0.2 us | assumed | |
+| Gate path delay | 0.2 us | assumed; the parts give more, see below | |
 | Mains and rectifier | 5 ohm behind a constant 325 V | assumed | |
 | Heatsink, breakout tip radius | see the file | assumed | |
 
@@ -103,19 +107,20 @@ while the power keeps rising.
 
 ## Mains current
 
-The schematic notes 1.26 A at low and 3.30 A at maximum pulse rate, about 145 and
-380 VA. It does not give the pulse width or the limit setting. Watts drawn from the
-bus:
+The schematic notes 1.26 A at low and 3.30 A at maximum pulse rate. It does not give the
+pulse width or the limit setting. A doubler draws its current in peaks, so the power is
+about half the volt-amperes: 63 W and 195 W in ngspice with 0.5 ohm of line, diode and
+capacitor resistance, and 54 to 71 W and 172 to 216 W over 0.2 to 1 ohm. Watts drawn from
+the bus:
 
-| Rate, Hz | Limited at 2.0 V | Unlimited, 45 us | 90 us | 180 us | Noted, VA |
+| Rate, Hz | Limited at 2.0 V | Unlimited, 45 us | 90 us | 180 us | Noted |
 |---|---|---|---|---|---|
-| 50 | 19 | 42 | 90 | 174 | 145 |
-| 150 | 56 | 127 | 269 | 518 | 380 |
+| 50 | 19 | 42 | 90 | 174 | 63 |
+| 150 | 56 | 127 | 269 | 518 | 195 |
 
 A coil that trips on every pulse draws far too little to match, so the noted
-currents point to a coil that was not tripping. The unlimited model spans them
-between 90 and 180 us, before any allowance for power factor, which would lower
-the real power.
+currents point to a coil that was not tripping. The two are in the ratio of the pulse
+rates, so one pulse width fits both, and the unlimited model puts it between 45 and 90 us.
 
 This is the main disagreement. The tuned model reaches 2.7 V on the sense
 capacitor and so trips at the 2.0 V setting, about 26 us into every pulse. Either
@@ -167,11 +172,10 @@ Partial rank correlation of the unlimited results with the inputs that matter:
 The mains and rectifier resistance, the tip radius and the secondary turns stay at
 0.2 or below.
 
-33 of the 256 designs never trip at the 2.0 V setting. They draw 231 to 429 W, and
-they are the only ones that draw more than 200 W with the limiter in place, so a kit
-that draws the noted 380 VA at that setting is one that does not trip, unless its power
-factor is below about 0.5. 15 of them also stay under 380 W and give a limited arc
-inside the claimed 15 to 20 in. All 33 have a gate delay of at
+33 of the 256 designs never trip at the 2.0 V setting. They draw 231 to 429 W at the
+longest pulse, and they are the only ones over 200 W with the limiter in place. A shorter
+pulse brings any of them down to the noted current. 15 of them stay under 380 W and give a
+limited arc inside the claimed 15 to 20 in. All 33 have a gate delay of at
 least 0.28 us, above the 0.2 us assumed here, and most have short leads: a median of 0.27 uH against 0.60 for the rest.
 
 Those two inputs are enough with everything else as in the file. At 90 us and 100 Hz,
@@ -196,12 +200,81 @@ the same three of the four cases, with the peak current within 0.5 % and the arc
 1 %. That tests the circuit and the switching. The coil's inductances and resonances and
 the arc's growth law go into both.
 
+## The gate path
+
+The delay runs from a primary current zero to the bridge output crossing over. The
+schematic names every part in it, so ngspice can add it up: the feedback transformer and
+its clamps, 560 ohm into the clamp diodes of a 74HC14, a second inverter, a UCC37322 and
+UCC37321, the gate transformer, 5.1 ohm and the IGBT's gate. By the time the bridge
+switches the current has reversed into the outgoing device's diode, so it is the turn-on
+of the incoming IGBT that ends the delay.
+
+The two documents wind the transformer differently. The manual twists three equal
+windings of ten turns together and gives a gate drive of 15 V. The schematic has ten turns
+to twenty, which gives 30 V but asks four times the gate current of the drivers.
+
+| Delay to each stage, ns | Clamps | 74HC14 input | Drivers | Gate at 5 V | Bridge output |
+|---|---|---|---|---|---|
+| 1:1 as in the manual, typical parts | 18 | 102 | 156 | 215 | 277 |
+| 1:2 as in the schematic, typical parts | 18 | 102 | 156 | 277 | 376 |
+| 1:1, slowest logic and drivers | 18 | 127 | 247 | 307 | 373 |
+| 1:2, slowest logic and drivers | 18 | 128 | 248 | 369 | 472 |
+
+The 560 ohm resistor charging two 1N5819s is as slow as the logic and drivers together.
+The delay moves by less than 10 ns between 50 and 400 A, so one value serves a whole
+burst. The slow rows take the datasheet limits of the drivers, the inverters and their
+thresholds all at once.
+
+The transformer is wound by hand, and its leakage inductance is what the winding decides:
+
+| Leakage of each secondary, uH at ten turns | 0.1 | 0.2 | 0.3 | 1 | 2 | 4 |
+|---|---|---|---|---|---|---|
+| 1:1, delay, ns | 261 | 277 | 263 | 278 | 334 | 375 |
+| 1:2, delay, ns | 359 | 376 | 320 | 371 | 430 | 597 |
+
+Ten turns of twisted wire on this core with short leads come to about 0.3 uH, from the
+inductance of a wire pair. At that level the leakage only rings with the gate and moves
+the delay by some tens of nanoseconds. Windings laid on separately reach microhenries,
+and those add 0.06 to 0.2 us. The manual's advice to wind it tightly is about this.
+
+## The delay that matches
+
+The shortest delay from which the kit no longer trips at 2.0 V, in ns:
+
+| Primary leads, uH | 0.10 | 0.15 | 0.25 | 0.35 | 0.50 |
+|---|---|---|---|---|---|
+| 0.10 ohm loop | 350 | 350 | 350 | 440 | 560 |
+| 0.15 ohm loop | 340 | 330 | 320 | 380 | 520 |
+| 0.25 ohm loop | 310 | 300 | 280 | 270 | 440 |
+
+Above it the noted 3.30 A fixes the pulse width rather than the delay:
+
+| Delay, ns | Leads, uH | Pulse for 3.30 A at 150 Hz, us | Power at 50 Hz, W | Arc, in |
+|---|---|---|---|---|
+| 340 | 0.25 | 82 to 105 | 65 | 20.4 |
+| 400 | 0.25 | 92 to 117 | 65 | 19.6 |
+| 450 | 0.25 | 106 to 133 | 65 | 18.7 |
+| 500 | 0.15 | 136 to 171 | 65 | 17.2 |
+
+The pulse range is that of the line resistance. The 65 W at 50 Hz is 1.26 A to within the
+same uncertainty, so both noted currents come from one setting of the pulse width.
+
+So the match is a delay of about 0.32 us or more, with leads of 0.35 uH or less. The
+schematic's transformer about reaches it with typical parts and leads of 0.25 uH or less.
+The manual's needs slow parts, a loose winding or a loop resistance near 0.25 ohm. With
+0.5 uH leads neither gets there with typical parts, and the limiter would have to have
+been set higher than 2.0 V.
+
+The gate path values are typical ones from datasheets, the IGBT is a simple model fitted
+to its gate charge curve, and board wiring is left out. The figures are good to some tens
+of nanoseconds.
+
 ## What would settle it
 
 In order of value: the delay from a primary current zero to the bridge output
 switching, which a two-channel scope shows; the primary current waveform over one
-pulse, from the same trace; the length of the primary leads; the secondary's resonant
-frequency; and the toroid's overall diameter.
+pulse, from the same trace; the turns of the gate transformer; the length of the primary
+leads; the secondary's resonant frequency; and the toroid's overall diameter.
 
 ## Sources
 
@@ -210,4 +283,8 @@ frequency; and the toroid's overall diameter.
 2. Eastern Voltage Research, *microBrute Modulator Instruction Manual*, Rev A,
    January 2011, <https://www.easternvoltageresearch.com/content/datasheets/manual_microbrutemodulator.pdf>
 3. Eastern Voltage Research, schematic SC2073, three sheets, sold separately.
-4. IXYS, *IXGK60N60C2D1 / IXGX60N60C2D1*, DS99044B, 2005.
+4. IXYS, *IXGK60N60C2D1 / IXGX60N60C2D1*, DS99044B, 2005, and *IXGN60N60C2D1* for the gate
+   charge.
+5. Texas Instruments, *UCC37321, UCC37322*, SLUS504I, <https://www.ti.com/lit/ds/symlink/ucc37322.pdf>,
+   and *SN74HC14*, <https://www.ti.com/lit/ds/symlink/sn74hc14.pdf>
+6. Vishay, *1N5817, 1N5818, 1N5819*, 88525, <https://www.vishay.com/docs/88525/1n5817.pdf>

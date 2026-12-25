@@ -1,6 +1,7 @@
 """The microBrute in ngspice, from its component values, against the reference stepper."""
 
 import copy
+import runpy
 import shutil
 from types import SimpleNamespace
 
@@ -125,3 +126,29 @@ def test_a_feedback_pulse_shorter_than_the_gate_delay_is_swallowed(tmp_path):
 def test_the_netlist_is_only_of_the_topology_it_draws():
     with pytest.raises(ValueError, match="half bridge on a bus reservoir"):
         spice.netlist(Machine.from_yaml("examples/drsstc.yaml"), 1.0e-5)
+
+
+@pytest.fixture(name="gate", scope="module")
+def gate_path():
+    """The names the gate path script defines."""
+    return runpy.run_path("examples/microbrute_gate.py")
+
+
+def test_the_gate_path_slows_with_a_loose_or_a_step_up_winding(gate):
+    """Each stage follows the one before it, and the transformer moves only the last two."""
+    path, delays = gate["GatePath"], gate["delays"]
+    typical = delays(path())
+    assert np.all(np.diff(list(typical.values())) > 0.0)
+    assert 2.0e-7 < typical["output"] < 3.2e-7
+    for other in (path(leakage=4.0e-6), path(ratio=2)):
+        slower = delays(other)
+        assert slower["driver"] == pytest.approx(typical["driver"], abs=3e-9)
+        assert slower["output"] > typical["output"] + 5.0e-8
+
+
+def test_the_doubler_draws_its_power_in_peaks(gate):
+    """The line carries the load and the source's own loss, at a poor power factor."""
+    power, resistance = 200.0, 0.5
+    current, bus = gate["mains"](power, resistance)
+    assert 0.4 < (power + current**2 * resistance) / (115.0 * current) < 0.65
+    assert 0.9 * 325.0 < bus < 325.0

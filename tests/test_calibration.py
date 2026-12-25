@@ -174,6 +174,20 @@ def test_the_grown_channel_reads_below_the_published_band_and_flattens_the_law()
     assert np.polyfit(np.log(power), np.log(length), 1)[0] < 0.30
 
 
+@pytest.mark.parametrize("bus", [{}, {"bus": {"capacitance": 1e-6, "resistance": 5.0}}])
+def test_operating_points_match_each_design_alone(bus):
+    """Designs settling after unlike numbers of cycles keep the cycle each settled at."""
+    machines = [small(**bus), small(**bus)]
+    machines[1] = replace(machines[1], driver=replace(machines[1].driver, bus=3.0e4))
+    models = [streamer(machines[0]), streamer(machines[1], cooling=2e-4)]
+    power, length, first = calibration.operating_points(machines, models)
+    for d, (machine, model) in enumerate(zip(machines, models)):
+        alone = calibration.operating_point(machine, model)
+        assert (power[d], length[d]) == pytest.approx(alone, rel=1e-6)
+        cold = calibration.burst(machine, model)
+        assert first.peak_length[d] == pytest.approx(cold.length.max(), rel=1e-6)
+
+
 def test_an_operating_point_starts_on_a_charged_bus():
     """A reservoir too large to sag settles where the stiff bus does."""
     stiff = small()

@@ -74,6 +74,9 @@ packed = batched.pack([machine, other, third])   # design-major, one dtype
 out = batched.run(packed, 200e-6)                # no Python in the interval loop
 out.peak_current, out.input_energy, out.trip     # per design
 batched.run(packed, 200e-6, x0=out.state)        # the next pulse, from where that one ended
+
+packed = batched.pack(machines, streamers=[m.streamer() for m in machines])
+batched.run(packed, 200e-6).peak_length          # with an arc on each
 ```
 
 ```python

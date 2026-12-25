@@ -14,12 +14,13 @@ design indexes the last axis.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from gateburner.kernels import Kernel, fmax, fmin, nextafter, source
 
 from thirdlight import backend
+from thirdlight.circuit import with_streamer
 from thirdlight.circuit.devices import STATES, polarity
 from thirdlight.solver.kernels import (
     SERIES,
@@ -31,17 +32,20 @@ from thirdlight.solver.kernels import (
     row,
     wright_omega,
 )
-from thirdlight.solver.propagator import Propagator
+from thirdlight.solver.propagator import diagonalise
 
 STEP, GAIN, TAU, DELAY, DEAD, BUS = 0, 1, 2, 3, 4, 5
 INITIAL, FINAL, RISE, RAMPED = 6, 7, 8, 9
 THRESHOLD, BURDEN, HOLD, BLEED, RATIO = 10, 11, 12, 13, 14
 BLANKING, SATURATION, KNEE, LOOP, LIMITED = 15, 16, 17, 18, 19
 DRIVE = 20
+GROWTH, GRADIENT, COOLING, OHMIC, MINIMUM, TOLERANCE = 0, 1, 2, 3, 4, 5
+CHANNEL = 6
 
 POLARITY = polarity(np.arange(STATES))
 
 _XTOL = 1e-14
+REACH = 3.0
 _GATES = (-1, 0, 1)
 _SIGNS = (-1.0, 0.0, 1.0)
 _WORK = 11
@@ -77,6 +81,10 @@ class Packed:  # pylint: disable=too-many-instance-attributes
     designs: int
     reservoir: bool
     drivers: tuple
+    levels: np.ndarray
+    channel: np.ndarray
+    stress: np.ndarray
+    arcs: bool
 
     @property
     def dtype(self):
@@ -89,7 +97,8 @@ class Batched:  # pylint: disable=too-many-instance-attributes
     """Observables of a batch run, one value per design.
 
     ``peak_sense`` is the most a limiter's hold capacitor reached and ``trip`` the first
-    instant it held the threshold, NaN if it never did.
+    instant it held the threshold, NaN if it never did. ``length`` is the spark length
+    each design finished at and ``peak_length`` its longest.
 
     ``state`` is the state each design finished at, design-major like everything
     the kernel was handed.
@@ -101,8 +110,10 @@ class Batched:  # pylint: disable=too-many-instance-attributes
     dissipation: np.ndarray
     peak_sense: np.ndarray
     trip: np.ndarray
+    peak_length: np.ndarray
     steps: np.ndarray
     state: np.ndarray
+    length: np.ndarray
 
 
 def _stack(values, dtype):
@@ -124,8 +135,8 @@ def _reject(machines):
     for d, machine in enumerate(machines):
         if machine.network.streamer is not None:
             raise ValueError(
-                f"design {d} carries a streamer, whose channel capacitance re-levels "
-                "mid-run and rebuilds the propagators"
+                f"design {d} already carries a streamer branch; pass its model in "
+                "streamers"
             )
     shapes = {
         (m.network.size, m.network.b.shape[-1], m.network.modes) for m in machines
@@ -137,19 +148,58 @@ def _reject(machines):
         )
 
 
-def _eigen(machines):
-    """Every design's switch-state propagators, or a rejection of the Pade fallbacks."""
-    built = [
-        [Propagator.build(a, b, m.step) for a, b in zip(m.network.a, m.network.b)]
-        for m in machines
-    ]
-    fallen = [d for d, props in enumerate(built) if not all(p.exact for p in props)]
+def _eigen(machines, levels):
+    """Eigenbases of every design's switch states at every channel level it may reach.
+
+    The level moves only the channel's own row of the state matrix, which scales with
+    the inverse of the capacitance. A set the level indexes follows the switch states of
+    the one before it.
+    """
+    lams, bases, inverses, injects, fallen = [], [], [], [], []
+    for d, machine in enumerate(machines):
+        net = machine.network
+        a = np.repeat(net.a[None], len(levels), axis=0)
+        if net.streamer is not None:
+            a[:, :, -1] *= (levels[0, d] / levels[:, d])[:, None, None]
+        eigen, sound = diagonalise(
+            a.reshape(-1, net.size, net.size), np.tile(net.b, (len(levels), 1, 1))
+        )
+        if not sound.all():
+            fallen.append(d)
+        for held, part in zip(
+            (lams, bases, inverses, injects),
+            (eigen.lam, eigen.basis, eigen.inverse, eigen.inverse_b),
+        ):
+            held.append(part)
     if fallen:
         raise ValueError(
             f"designs {fallen} fell back to Pade propagators, which carry no "
             "eigenbasis to pack"
         )
-    return built
+    return lams, bases, inverses, injects
+
+
+def _levels(streamers, reach):
+    """Channel capacitance of every level up to a length of ``reach``, design-major."""
+    if streamers is None:
+        return np.ones((1, 1))
+    count = 1 + max(s.level(reach) for s in streamers)
+    return np.array([[s.capacitance_at(k) for s in streamers] for k in range(count)])
+
+
+def _channel(streamers, designs):
+    """Channel scalars of each design, and its electrode's field over Peek's threshold."""
+    if streamers is None:
+        return np.zeros((CHANNEL, designs)), np.zeros((1, 1, designs))
+    table = [
+        (s.growth, s.gradient, s.cooling, s.resistance, s.minimum, s.tolerance)
+        for s in streamers
+    ]
+    fields = [s.breakout.field / s.breakout.critical[:, None] for s in streamers]
+    stress = np.zeros((max(map(len, fields)), fields[0].shape[1], designs))
+    for d, field in enumerate(fields):
+        stress[: len(field), :, d] = field
+    return np.array(table).T, stress
 
 
 def _drive(machine, dtype):
@@ -184,12 +234,12 @@ def _drive(machine, dtype):
     return column
 
 
-def _schedule(drivers, duration):
+def _schedule(drivers, durations):
     """Burst edges of each design and whether each opens a burst, padded with infinity.
 
     Row zero is the state at the start, where an ungated design is always on.
     """
-    edges = [driver.edges(duration) for driver in drivers]
+    edges = [driver.edges(end) for driver, end in zip(drivers, durations)]
     rows = 1 + max(times.size for times in edges)
     when = np.full((rows, len(drivers)), math.inf)
     opens = np.ones((rows, len(drivers)), dtype=np.int8)
@@ -202,12 +252,15 @@ def _schedule(drivers, duration):
     return when, opens
 
 
-def pack(machines, dtype=np.float64, load=None):
+def pack(machines, dtype=np.float64, load=None, streamers=None, reach=REACH):
     """Batch constants of ``machines``, each stepped at its own :attr:`Machine.step`.
 
     ``load`` exists only to be refused: a top-node injection is an arbitrary
-    Python callable and has no place in the kernel. Streamers,
-    designs of disagreeing shape and inexact propagators are refused too.
+    Python callable and has no place in the kernel. Designs
+    of disagreeing shape and inexact propagators are refused too.
+
+    ``streamers`` gives each design a scalar channel model. Its propagators are built
+    here at every level up to a length of ``reach`` metres, which a run may not pass.
     """
     if load is not None:
         raise ValueError(
@@ -218,12 +271,20 @@ def pack(machines, dtype=np.float64, load=None):
     if not machines:
         raise ValueError("pack needs at least one machine")
     _reject(machines)
-    props = _eigen(machines)
+    levels = _levels(streamers, reach)
+    if streamers is not None:
+        streamers = list(streamers)
+        machines = [
+            replace(m, network=with_streamer(m.network, s.resistance, c))
+            for m, s, c in zip(machines, streamers, levels[0], strict=True)
+        ]
+    lam, basis, inverse, inverse_b = _eigen(machines, levels)
+    channel, stress = _channel(streamers, len(machines))
     nets = [m.network for m in machines]
-    lam_re, lam_im = _split([[p.eigen.lam for p in ps] for ps in props], dtype)
-    basis_re, basis_im = _split([[p.eigen.basis for p in ps] for ps in props], dtype)
-    inv_re, inv_im = _split([[p.eigen.inverse for p in ps] for ps in props], dtype)
-    inj_re, inj_im = _split([[p.eigen.inverse_b for p in ps] for ps in props], dtype)
+    lam_re, lam_im = _split(lam, dtype)
+    basis_re, basis_im = _split(basis, dtype)
+    inv_re, inv_im = _split(inverse, dtype)
+    inj_re, inj_im = _split(inverse_b, dtype)
     return Packed(
         lam_re=lam_re,
         lam_im=lam_im,
@@ -252,6 +313,10 @@ def pack(machines, dtype=np.float64, load=None):
         designs=len(machines),
         reservoir=bool(nets[0].bus.reservoir),
         drivers=tuple(m.driver for m in machines),
+        levels=levels,
+        channel=channel,
+        stress=np.ascontiguousarray(stress, dtype=dtype),
+        arcs=streamers is not None,
     )
 
 
@@ -296,6 +361,55 @@ def _queue(t, sign, gate, count, t0, g0, t1, g1, delay, dead):
     if gate != 0 and dead > 0.0:
         return 2, due, 0, due + dead, target
     return 1, due, target, math.inf, 0
+
+
+@source
+def _level(length, minimum, tolerance):
+    """Quantised channel level, as :meth:`Streamer.level`."""
+    if length <= minimum:
+        return 0
+    return int(math.floor(math.log(length / minimum) / math.log1p(tolerance) + 0.5))
+
+
+@source
+def _breaks(stress, x, loops, d):
+    """Whether the electrode's surface field reaches Peek's threshold anywhere."""
+    for ring in range(stress.shape[0]):
+        field = 0.0
+        for m in range(stress.shape[1]):
+            field += stress[ring, m, d] * x[loops + 1 + m, d]
+        if abs(field) >= 1.0:
+            return True
+    return False
+
+
+@source
+def _extend(length, voltage, growth, gradient, cooling, dt):
+    """Length after ``dt`` at a held top voltage, as :meth:`Streamer.advance`."""
+    if voltage > gradient * length:
+        rate = growth * gradient + 1.0 / cooling
+        target = growth * voltage / rate
+        return target + (length - target) * math.exp(-rate * dt)
+    return length * math.exp(-dt / cooling)
+
+
+@source
+def _branch(drop, rise, span, ohmic, capacitance):
+    """Energy the channel resistance takes over one interval, J.
+
+    ``drop`` is the voltage across it at the start and ``rise`` the change of top
+    voltage, as :func:`~thirdlight.thermal.ledger.branch_energies`.
+    """
+    if span <= 0.0:
+        return 0.0
+    tau = ohmic * capacitance
+    steady = rise / span * tau
+    transient = drop - steady
+    return (
+        steady * steady * span
+        - 2.0 * steady * transient * tau * math.expm1(-span / tau)
+        - 0.5 * transient * transient * tau * math.expm1(-2.0 * span / tau)
+    ) / ohmic
 
 
 @source
@@ -347,25 +461,32 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
     series,
     edges,
     opens,
+    levels,
+    channel,
+    stress,
+    ends,
     size,
     loops,
     inputs,
+    states,
     reservoir,
-    duration,
+    arcs,
     work,
     u,
     totals,
     steps,
     state,
+    lengths,
     d,
 ):
-    """Step design ``d`` for ``duration`` seconds, accumulating its observables.
+    """Step design ``d`` until its own end time, accumulating its observables.
 
-    Mirrors :func:`~thirdlight.solver.stepping.simulate` without the streamer,
+    Mirrors :func:`~thirdlight.solver.stepping.simulate` without the grown channel,
     the load injection or the history: every temporary is a column of the
     caller's ``work``, and the observables are integrated in flight with each
     interval closed under the weights of the sample that opened it. ``state``
-    holds the design's state on entry and on return.
+    and ``lengths`` hold the design's state on entry and on return. A channel past the
+    last level packed ends the run with a negative step count.
 
     The driver scalars are read out in double whatever the batch is packed in:
     they set the clock, and a float32 time base would not resolve a step.
@@ -388,6 +509,20 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
     enabled, tripped, burst_start, edge = opens[0, d] != 0, False, 0.0, 1
     gate, count, t0, g0, t1, g1 = int(enabled), 0, math.inf, 0, math.inf, 0
     sense, peak_sense, trip = 0.0, 0.0, math.nan
+    duration, length, level, peak_length = ends[d], lengths[d], 0, 0.0
+    growth, gradient, cooling = (
+        channel[GROWTH, d],
+        channel[GRADIENT, d],
+        channel[COOLING, d],
+    )
+    ohmic, minimum, tolerance = (
+        channel[OHMIC, d],
+        channel[MINIMUM, d],
+        channel[TOLERANCE, d],
+    )
+    tip, top_l, drop_s = size - 1, 0.0, 0.0
+    if arcs:
+        level = _level(length, minimum, tolerance)
     sign_i, sign_fb, t = 0.0, 0.0, 0.0
     peak_i, peak_v, drawn, lost, taken = 0.0, 0.0, 0.0, 0.0, 0
     sampled = False
@@ -402,12 +537,25 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
                 burst_start = t
             edge += 1
         due = edges[edge, d] if edge < edges.shape[0] else math.inf
+        held = level
+        if arcs:
+            level = _level(length, minimum, tolerance)
+            if level >= levels.shape[0]:
+                taken = -1
+                break
+        if level != held:
+            before, after = levels[held, d], levels[level, d]
+            stored = 0.5 * before * x[tip, d] ** 2
+            if after > before:
+                x[tip, d] *= before / after
+            lost += stored - 0.5 * after * x[tip, d] ** 2
         supply = _supply(t, burst_start, bus, initial, final, rise, ramped)
         u[0, d], u[1, d], u[2, d] = 0.0, 0.0, supply
         if sign_i == 0.0:
             sign_i = _conduction(a0, b0, rows, offsets, x, u, gate, size, inputs, d)
         si = int(sign_i) + 1
         switch = int(rows[gate + 1, si, d])
+        eigen = level * states + switch
         u[0, d] = offsets[gate + 1, si, d]
         current = x[0, d]
         top = 0.0
@@ -427,7 +575,11 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
                     * (prev[k, d] * prev[k, d] + x[k, d] * x[k, d])
                     * width
                 )
+            if arcs:
+                lost += _branch(drop_s, top - top_l, width, ohmic, levels[held, d])
             taken += 1
+        peak_length = fmax(peak_length, length)
+        top_l, drop_s = top, top - x[tip, d]
         for i in range(size):
             prev[i, d] = x[i, d]
         sampled, left, drop_l, switch_l = True, t, u[0, d], switch
@@ -441,8 +593,8 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
         if span <= 0.0:
             t = nextafter(t, math.inf)
             continue
-        modal(inverse_re[switch], inverse_im[switch], x, y_re, y_im, size, d)
-        inject(inject_re[switch], inject_im[switch], u, ub_re, ub_im, size, inputs, d)
+        modal(inverse_re[eigen], inverse_im[eigen], x, y_re, y_im, size, d)
+        inject(inject_re[eigen], inject_im[eigen], u, ub_re, ub_im, size, inputs, d)
         offset = 0.0
         for j in range(inputs):
             offset += b0[switch, j, d] * u[j, d]
@@ -451,15 +603,15 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
         for i in range(size):
             lead[i, d] = tau * a0[switch, i, d] + (1.0 if i == 0 else 0.0)
             start += lead[i, d] * x[i, d]
-        row(basis_re[switch], basis_im[switch], lead, w_re, w_im, size, d)
+        row(basis_re[eigen], basis_im[eigen], lead, w_re, w_im, size, d)
         tol = span * _XTOL
         hit_i = math.inf
         if sign_i != 0.0:
             hit_i = bisect(
-                lam_re[switch],
-                lam_im[switch],
-                basis_re[switch, 0],
-                basis_im[switch, 0],
+                lam_re[eigen],
+                lam_im[eigen],
+                basis_re[eigen, 0],
+                basis_im[eigen, 0],
                 y_re,
                 y_im,
                 ub_re,
@@ -475,8 +627,8 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
             )
         if sign_fb != 0.0:
             hit_fb = bisect(
-                lam_re[switch],
-                lam_im[switch],
+                lam_re[eigen],
+                lam_im[eigen],
                 w_re,
                 w_im,
                 y_re,
@@ -506,8 +658,8 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
         first = fmin(span, hit_i)
         if first > 0.0:
             advance(
-                lam_re[switch],
-                lam_im[switch],
+                lam_re[eigen],
+                lam_im[eigen],
                 y_re,
                 y_im,
                 ub_re,
@@ -519,8 +671,10 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
                 size,
                 d,
             )
-            restore(basis_re[switch], basis_im[switch], out_re, out_im, x, size, d)
+            restore(basis_re[eigen], basis_im[eigen], out_re, out_im, x, size, d)
         t += first
+        if arcs and (length > 0.0 or _breaks(stress, x, loops, d)):
+            length = _extend(length, abs(top), growth, gradient, cooling, first)
         if limited:
             args = burden, hold, bleed, ratio, leak, knee, loop
             middle = sense + 0.5 * first * _sense_rate(sense, current, *args)
@@ -543,23 +697,30 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
             sign_fb = 0.0 if value == 0.0 else math.copysign(1.0, value)
     totals[0, d], totals[1, d] = peak_i, peak_v
     totals[2, d], totals[3, d] = drawn, lost
-    totals[4, d], totals[5, d] = peak_sense, trip
+    totals[4, d], totals[5, d], totals[6, d] = peak_sense, trip, peak_length
+    lengths[d] = length
     steps[d] = taken
     for i in range(size):
         state[i, d] = x[i, d]
 
 
-_STEP = Kernel(_step_design, wide=("edges", "duration", "totals", "state"))
+_STEP = Kernel(
+    _step_design,
+    wide=("edges", "levels", "channel", "ends", "totals", "state", "lengths"),
+)
 
 
-def run(packed, duration, x0=None):
+def run(packed, duration, x0=None, length0=0.0):
     """Step every design of ``packed`` for ``duration`` seconds, on the active backend.
 
-    ``x0`` is the state each design starts from, as :attr:`Batched.state` holds it, so
-    a run can follow on from another. The scratch is allocated once for the batch and
+    ``duration`` is one time or one per design. ``x0`` and ``length0`` are the state and
+    spark length each design starts from, as :attr:`Batched.state` and
+    :attr:`Batched.length` hold them, so a run can follow on from another. ``x0`` may
+    leave off the channel's own row. The scratch is allocated once for the batch and
     indexed by design, so the kernel itself allocates nothing.
     """
     designs = packed.designs
+    ends = np.array(np.broadcast_to(duration, designs), dtype=float)
     constants = (
         packed.lam_re,
         packed.lam_im,
@@ -577,28 +738,39 @@ def run(packed, duration, x0=None):
         packed.drive,
         POLARITY.astype(packed.dtype),
         packed.series,
-        *_schedule(packed.drivers, duration),
+        *_schedule(packed.drivers, ends),
+        packed.levels,
+        packed.channel,
+        packed.stress,
+        ends,
         packed.size,
         packed.loops,
         packed.inputs,
+        len(POLARITY),
         packed.reservoir,
-        float(duration),
+        packed.arcs,
     )
     ctx = backend.context(packed.dtype)
     xp = ctx.xp
     work = xp.zeros((_WORK, packed.size, designs), packed.dtype)
     inputs = xp.zeros((packed.inputs, designs), packed.dtype)
-    totals = xp.zeros((6, designs))
+    totals = xp.zeros((7, designs))
     start = np.zeros((packed.size, designs))
     if x0 is not None:
-        start[:] = x0
+        start[: len(x0)] = x0
     state = ctx.asarray(start, np.float64)
+    lengths = ctx.asarray(np.array(np.broadcast_to(length0, designs)), np.float64)
     steps = xp.zeros(designs, np.int64)
     resident = [
         ctx.asarray(a, a.dtype) if isinstance(a, np.ndarray) else a for a in constants
     ]
-    ctx.launch(_STEP, designs, *resident, work, inputs, totals, steps, state)
+    ctx.launch(_STEP, designs, *resident, work, inputs, totals, steps, state, lengths)
     totals, steps, state = ctx.host(totals), ctx.host(steps), ctx.host(state)
+    passed = np.flatnonzero(steps < 0)
+    if passed.size:
+        raise ValueError(
+            f"the sparks of designs {passed.tolist()} outgrew the reach they were packed for"
+        )
     return Batched(
         peak_current=totals[0],
         peak_voltage=totals[1],
@@ -606,6 +778,8 @@ def run(packed, duration, x0=None):
         dissipation=totals[3],
         peak_sense=totals[4],
         trip=totals[5],
+        peak_length=totals[6],
         steps=steps,
         state=state,
+        length=ctx.host(lengths),
     )

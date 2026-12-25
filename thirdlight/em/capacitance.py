@@ -12,7 +12,7 @@ import numba
 import numpy as np
 from scipy.constants import epsilon_0
 
-from thirdlight.backend import array_namespace, asnumpy, kernel
+from thirdlight.backend import array_namespace, asnumpy, cholesky, kernel
 from thirdlight.em.elliptic import ellipk
 from thirdlight.geometry import Rings, Sphere
 
@@ -72,7 +72,7 @@ def _fields(rings):
 def _cho_solve(p, b):
     """Solve ``P x = b`` for symmetric positive definite ``P`` by Cholesky."""
     xp = array_namespace()
-    L = xp.linalg.cholesky(xp.asarray(p))
+    L = cholesky(p)
     return xp.linalg.solve(L.T, xp.linalg.solve(L, xp.asarray(b)))
 
 

@@ -49,6 +49,20 @@ def array_namespace():
     return np
 
 
+def cholesky(matrix):
+    """Lower factor of ``matrix`` on the active backend, raising where it is indefinite.
+
+    CuPy's default is to return NaNs there, NumPy's to raise ``LinAlgError``.
+    """
+    if selected() == "cuda":
+        import cupy  # pylint: disable=import-outside-toplevel
+        import cupyx  # pylint: disable=import-outside-toplevel
+
+        with cupyx.errstate(linalg="raise"):
+            return cupy.linalg.cholesky(cupy.asarray(matrix))
+    return np.linalg.cholesky(matrix)
+
+
 def asnumpy(x):
     """Return ``x`` as a NumPy array, copying off the device if needed."""
     return np.asarray(x.get() if hasattr(x, "get") else x)
@@ -70,10 +84,15 @@ def device(func):
 def primitives(compile_):
     """Intrinsics the shared kernel sources call by name, bound to ``compile_``'s target.
 
-    ``numpy.nextafter`` has no CUDA typing, so the device build takes libdevice's.
+    ``numpy.nextafter`` has no CUDA typing and the builtin ``min`` and ``max`` no
+    reliable one, so the device build takes libdevice's.
     """
     if compile_ is device:
         from numba.cuda import libdevice  # pylint: disable=import-outside-toplevel
 
-        return {"nextafter": libdevice.nextafter}
-    return {"nextafter": np.nextafter}
+        return {
+            "nextafter": libdevice.nextafter,
+            "fmin": libdevice.fmin,
+            "fmax": libdevice.fmax,
+        }
+    return {"nextafter": np.nextafter, "fmin": min, "fmax": max}

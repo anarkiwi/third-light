@@ -7,6 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from thirdlight.backend import asnumpy
 from thirdlight.em import inductance
 from thirdlight.em.capacitance import capacitance_matrix, lumped_capacitance
 from thirdlight.geometry import Design, Primary, Solenoid, Sphere, Toroid
@@ -44,7 +45,7 @@ SMALL = Design(
     top_load_sections=8,
 )
 
-# Medhurst, Wireless Engineer 24, Feb/Mar 1947: C_L[pF] = H * D[cm]; H by l/D.
+# Medhurst, docs/design.md [9]: C_L[pF] = H * D[cm]; H by l/D.
 MEDHURST = {
     1.0: 0.46,
     1.5: 0.47,
@@ -127,7 +128,7 @@ def test_node_map_ties_every_top_load_ring_to_the_top_node():
 def test_merging_a_conductor_is_exact():
     """T.T C T over all rings of one conductor is its lumped capacitance exactly."""
     rings = Sphere(radius=0.4, height=1000.0).discretise(60)
-    merged = np.ones(60) @ capacitance_matrix(rings, ground_plane=False) @ np.ones(60)
+    merged = asnumpy(capacitance_matrix(rings, ground_plane=False)).sum()
     assert merged == pytest.approx(
         lumped_capacitance(rings, ground_plane=False), rel=1e-12
     )

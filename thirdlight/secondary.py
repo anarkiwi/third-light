@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.linalg import eigh
 
-from thirdlight.backend import array_namespace, asnumpy
+from thirdlight.backend import array_namespace, asnumpy, cholesky
 from thirdlight.em import capacitance, inductance
 from thirdlight.geometry import Rings
 
@@ -118,7 +118,7 @@ def stiffness_matrix(inductances):
     the literal triple product of unsymmetric factors is neither.
     """
     xp = array_namespace()
-    chol = xp.linalg.cholesky(xp.asarray(inductances))
+    chol = cholesky(inductances)
     right = xp.linalg.solve(chol, xp.asarray(incidence_matrix(len(inductances))).T)
     return right.T @ right
 

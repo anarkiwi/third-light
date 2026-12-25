@@ -237,13 +237,15 @@ def _edge_time(edge, period, on_time, duration):
     return when if when <= duration else math.inf
 
 
-def _supply(t, burst_start, bus, initial, final, rise, ramped):
+def _supply(  # pylint: disable=undefined-variable
+    t, burst_start, bus, initial, final, rise, ramped
+):
     """Supply voltage at ``t``, from the ramp measured since the burst start."""
     if not ramped:
         return bus
     if rise <= 0.0:
         return final
-    return initial + (final - initial) * min(max((t - burst_start) / rise, 0.0), 1.0)
+    return initial + (final - initial) * fmin(fmax((t - burst_start) / rise, 0.0), 1.0)
 
 
 def _fire(t, gate, count, t0, g0, t1, g1):
@@ -377,8 +379,8 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements,undef
         top = 0.0
         for i in range(loops + 1, 2 * loops):
             top += x[i, d]
-        peak_i = max(peak_i, abs(current))
-        peak_v = max(peak_v, abs(top))
+        peak_i = fmax(peak_i, abs(current))
+        peak_v = fmax(peak_v, abs(top))
         if sampled:
             width = t - left
             mean = 0.5 * (prev[0, d] + current)
@@ -398,10 +400,10 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements,undef
         swing_l = sigma[switch] * gain * (x[2 * loops, d] if reservoir else supply)
         if t >= duration:
             break
-        limit = min(t + step, duration, due)
+        limit = fmin(fmin(t + step, duration), due)
         if count > 0:
-            limit = min(limit, t0)
-        span = min(limit - t, step)
+            limit = fmin(limit, t0)
+        span = fmin(limit - t, step)
         if span <= 0.0:
             t = nextafter(t, math.inf)
             continue
@@ -456,15 +458,15 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements,undef
                 size,
                 d,
             )
-            if hit_fb < min(span, hit_i):
+            if hit_fb < fmin(span, hit_i):
                 sign_fb = -sign_fb
                 if enabled:
                     count, t0, g0, t1, g1 = _queue(
                         t + hit_fb, sign_fb, gate, count, t0, g0, t1, g1, delay, dead
                     )
                 if count > 0:
-                    span = min(span, t0 - t)
-        first = min(span, hit_i)
+                    span = fmin(span, t0 - t)
+        first = fmin(span, hit_i)
         if first > 0.0:
             advance(
                 lam_re[switch],

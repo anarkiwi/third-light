@@ -1,0 +1,53 @@
+# Loneoceans Laboratories DRSSTC 3, a 2 m spark full-bridge coil built by Gao Guangyan.
+# Source: https://www.loneoceans.com/labs/drsstc3/ (P). docs/drsstc3.md lists what is
+# published, what is derived from it and what is assumed.
+secondary:                  # P: 27.5 in of 0.35 mm wire on a 6.3 in former, about 1850 turns
+  radius: 0.080195
+  length: 0.6985
+  turns: 1850
+  wire_diameter: 0.00035
+  base: 0.34                # derived: scaled from P's photograph of the finished coil
+primary:                    # P: 1/4 in tube at 12 mm; turn 5 stands at a radius of 6.62 in
+  inner_radius: 0.108148
+  turns: 5.41
+  pitch: 0.012
+  rise: 0.0
+  base: 0.34                # derived: level with the winding's end in the photograph
+  wire_diameter: 0.00635
+top_load:                   # P: 28.5 in x 6 in; the 12.6 in x 2 in ring below it is left out
+  kind: toroid
+  major_radius: 0.28575
+  minor_radius: 0.0762
+  height: 1.26964           # derived: from the photograph
+breakout:                   # assumed
+  radius: 0.003
+  height: 1.39584
+ground_plane: true
+sections: 160
+top_load_sections: 32
+modes: 2
+tank:
+  capacitance: 375.0e-9     # P: ten 3.75 uF in series
+  wiring: 1.32e-6           # derived: from the resonance P gives for this tap
+  resistance: 0.07          # derived: the shape of P's primary current trace
+bus:
+  capacitance: 2350.0e-6    # P: two 4700 uF in series, as a doubler
+  resistance: 1.0           # assumed: variac, rectifier and mains
+bridge:                     # CM200DU-24F datasheet: 1.8 V at 200 A; the knee is assumed
+  igbt: {v0: 1.0, r: 0.004}
+  diode: {v0: 1.0, r: 0.004}
+  full: true
+driver:                     # P: phase lead trimmed on a scope to switch at the current zero
+  lead_angle: 0.0
+  delay: 0.0
+  dead_time: 0.0
+  bus: 425.0                # P: 150 V rms doubled
+  limiter:                  # a peak detector within a fraction of a cycle; 680 A
+    threshold: 5.28
+    burden: 10.0            # assumed, and only scales the threshold
+    ratio: 1023.0
+    capacitance: 1.0e-9
+    bleed: 1.0e+4
+  interrupter:
+    on_time: 135.0e-6
+    frequency: 250.0        # P: "sub 300"

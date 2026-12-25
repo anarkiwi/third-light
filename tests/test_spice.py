@@ -19,6 +19,7 @@ pytestmark = pytest.mark.skipif(
 )
 SPEC = io.load("examples/microbrute.yaml")
 OPEN = 1.0e3  # comparator reference no current reaches, V
+SENSE = 1.5e-2  # relative accuracy the peak of the limiter sense is held to
 
 
 def kit(delay=2.7e-7, wiring=5.0e-7, threshold=2.0):
@@ -71,6 +72,9 @@ def compare(folder, machine, duration, channel=None, replay=False, **circuit):
         ),
         length=(ours.length.max(), theirs.length.max()),
         trip=(trip(ours.t, ours.sense, limit), trip(theirs.t, theirs.sense, limit)),
+        window=[
+            trip(ours.t, ours.sense, limit * (1.0 + s * SENSE)) for s in (-1.0, 1.0)
+        ],
     )
 
 
@@ -114,13 +118,20 @@ def test_the_trip_stops_the_bridge_at_the_same_crossing(tmp_path):
     ],
 )
 def test_a_burst_with_its_arc_matches(tmp_path, delay, wiring):
-    """The trip, the peak current and the arc length the delay study rests on."""
+    """The trip, the peak current and the arc length the delay study rests on.
+
+    The sense holds its peak between half cycles, so one that grazes the reference
+    resolves the trip only to the span over which it stays within its own accuracy.
+    """
     machine = kit(delay, wiring)
     out = compare(tmp_path, machine, 9.5e-5, machine.streamer())
     assert np.isnan(out.trip[0]) == (delay == 4.0e-7 and wiring == 2.5e-7)
-    agree(out.trip, 5e-3)
+    assert np.isnan(out.trip[0]) == np.isnan(out.trip[1])
+    if not np.isnan(out.trip[0]):
+        early, late = np.nan_to_num(out.window, nan=np.inf)
+        assert early - machine.step <= out.trip[1] <= late + machine.step
     agree(out.peak, 5e-3)
-    agree(out.sense, 1.5e-2)
+    agree(out.sense, SENSE)
     agree(out.length, 1e-2)
 
 

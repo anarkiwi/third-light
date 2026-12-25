@@ -92,7 +92,7 @@ class Machine:  # pylint: disable=too-many-instance-attributes
         return equilibrium(self, streamer, **kwargs)
 
     def streamer(self, **kwargs):
-        """Fritz streamer load for this machine, breaking out at the driven frequency.
+        """Lumped streamer load for this machine, breaking out at the driven frequency.
 
         Keyword arguments override the calibrated constants of
         :class:`~thirdlight.discharge.Streamer`; those naming air conditions go

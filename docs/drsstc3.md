@@ -21,9 +21,9 @@ the lead inductance and the loop resistance, and nothing is set from the high-po
 - **The 57 V current does not.** The model peaks at 78 A where 59 A was measured, though
   after the same 3.5 cycles.
 - **At high power the primary current is too high.** The model reaches the 680 A limit at
-  60 us. The coil did so only now and then, at about 110 us.
-- **Arc length** is 1.8 to 2.2 m without the limiter, against 1.8 to over 2.1 m published. With
-  it the early trips cut the model's arc to 1.4 to 1.5 m.
+  67 us. The coil did so only now and then, at about 110 us.
+- **Arc length** is 2.0 to 2.3 m without the limiter, against 1.8 to over 2.1 m published. With
+  it the early trips cut the model's arc to 1.5 to 1.7 m.
 
 ## Inputs
 
@@ -110,26 +110,29 @@ The limited rows trip at the published setting. Power is drawn from the bus.
 
 | Run | Limit, A | Peak, A | Trip, us | Power, W | Arc, m | Published |
 |---|---|---|---|---|---|---|
-| 150 V rms, 135 us, 250 Hz | none | 1158 | | 4671 | 2.16 | 1.78 m, 2250 VA |
-| | 680 | 670 | 60 | 891 | 1.37 | trips now and then at 110 us, always at 135 us |
-| 185 V rms, 70 us, 225 Hz | none | 872 | | 1702 | 1.76 | over 1.8 m |
-| | 700 | 725 | 38 | 924 | 1.40 | |
-| 625 V bus, 70 us, 235 Hz | none | 1195 | | 2224 | 1.86 | over 2.1 m |
-| | 842 | 890 | 46 | 1128 | 1.49 | |
+| 150 V rms, 135 us, 250 Hz | none | 888 | | 4350 | 2.31 | 1.78 m, 2250 VA |
+| | 680 | 700 | 67 | 1388 | 1.69 | trips now and then at 110 us, always at 135 us |
+| 185 V rms, 70 us, 225 Hz | none | 771 | | 1930 | 1.96 | over 1.8 m |
+| | 700 | 721 | 38 | 986 | 1.48 | |
+| 625 V bus, 70 us, 235 Hz | none | 1066 | | 2699 | 2.13 | over 2.1 m |
+| | 842 | 879 | 46 | 1308 | 1.62 | |
 
-The model's current rises too fast by roughly the factor seen at 57 V, so one cause could
-explain both. The arc needs less current than the model gives it: the coil makes its
-1.78 m at or under 680 A and the model makes 1.37 m. The published 2250 VA was read at a
+The model's current rises too fast by roughly the factor seen at 57 V, where there is no
+arc, so one cause could explain both. The coil makes its 1.78 m at or under 680 A and the
+model makes 1.69 m. The published 2250 VA was read at a
 pulse rate given only as below 300 Hz, and a rectifier's volt-amperes exceed its watts, so
 it is a loose check on power.
 
-The [microBrute](microbrute.md) model also trips earlier than its kit appears to. That is
-two coils of different size, bridge and driver, so the coupled primary current deserves a
-closer look in the model itself, beyond the inputs of either study.
+The arc's load is uncertain and matters here. These runs use the default of
+[design.md](design.md) 3.4a, 50 kohm in series with 4.9 pF/m. Published loads run from 3.3
+to 34 pF/m, and none tried brings the current, the arc and the trip time into line
+together: 9.8 pF/m with 20 kohm, matched to a slower kind of burst, first reaches 680 A at
+113 us, but then climbs to 1240 A. The excess current is not explained.
 
 ## What would settle it
 
-The primary current with the secondary in place, at a known scale; the tank's measured
+The primary current with the secondary in place, at a known scale; the current into the arc
+and the top voltage during a burst; the tank's measured
 capacitance; the coupling, from the split between the two resonances; and whether the
 published trace was taken without the secondary.
 

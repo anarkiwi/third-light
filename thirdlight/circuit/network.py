@@ -316,7 +316,7 @@ def from_design(design, tank, bridge, bus=Bus(), modes=2, **loss_kwargs):
 
 
 def with_streamer(network, resistance, capacitance):
-    """Network with a Fritz streamer branch, R in series with C, on the top node.
+    """Network with a lumped streamer branch, R in series with C, on the top node.
 
     The branch is a state rather than a held current injection. Its time constant
     R C falls below the step as the channel shortens, so an injection would be

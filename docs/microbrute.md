@@ -18,20 +18,22 @@ They test whether the model is plausible on this coil and do not validate it.
 
 - **Tuning.** From its published dimensions the secondary resonates at 382 kHz and the
   three-turn primary at 384 kHz, given 0.5 uH of leads. With the limiter at 2.0 V the arc
-  is longest from 2.8 to 3 turns; the manual starts at three.
-- **Arc.** 17.1 in at the 2.0 V limit, against a claim of 15 to 20 in.
+  is longest from 2.8 to 3.1 turns; the manual starts at three.
+- **Arc.** 18.2 in at the 2.0 V limit, against a claim of 15 to 20 in.
 - **Pulse width.** With no limit in play the arc stops growing beyond about 60 us while
   the power keeps rising, as the manual describes.
 - **Disagreement.** With the inputs as assumed, the model trips on every pulse of 30 us or
-  more at 2.0 V and draws 53 W at the highest rate. The schematic notes 3.30 A, which
+  more at 2.0 V and draws 49 W at the highest rate. The schematic notes 3.30 A, which
   through the doubler is about 195 W.
-- **Likely reason.** The primary leads are shorter than the 0.5 uH assumed, with either a
-  slower gate path or a more resistive loop. The 0.27 us used here is what typical parts
-  give. With 0.25 uH leads the kit stops tripping from 0.32 us, or at 0.27 us with 0.3 ohm
-  in the loop, and pulses of about 100 us then draw both noted currents.
-- **Still open.** How long the leads are, how tightly the gate transformer is wound and
-  whether it has the manual's turns or the schematic's. A higher limiter setting would explain the currents too. A scope trace of the
-  primary current against the bridge output would tell them apart.
+- **Likely reason.** The trip is marginal: the sense reaches 2.2 V against the 2.0 V limit.
+  A loop resistance of 0.25 ohm instead of the 0.15 assumed is enough to stop it, and so is
+  a slower gate path. Pulses of about 80 us then draw both noted currents, though with
+  an arc of 20 to 23 in, longer than claimed.
+- **Still open.** The resistance and the lead length of the primary loop, how tightly the
+  gate transformer is wound and whether it has the manual's turns or the schematic's. The
+  arc's electrical load is itself uncertain. A higher limiter setting would explain the
+  currents too. A scope trace of the primary current against the bridge output would help
+  most.
 
 ## Inputs
 
@@ -63,7 +65,7 @@ secondary resonance. The toroid is read as tube by overall diameter.
 The sense is a peak detector, not a comparator on the current. With stock 1N4148
 constants it reproduces the setpoint table printed on [3] within 10 % from 250 A
 up. It lags the current by several cycles, so the primary passes the setpoint
-before the trip: at the 2.0 V setting the current peaks at 326 A. A trip latches
+before the trip: at the 2.0 V setting the current peaks at 308 A. A trip latches
 until the next pulse.
 
 ## Resonance and tuning
@@ -75,20 +77,20 @@ Arc against primary turns, 90 us at 100 Hz:
 
 | Turns | 2.5 | 2.7 | 2.8 | 2.9 | 3.0 | 3.1 | 3.2 | 3.3 | 3.5 |
 |---|---|---|---|---|---|---|---|---|---|
-| Arc at the 2.0 V limit, in | 7.8 | 13.6 | 17.4 | 16.8 | 17.1 | 15.7 | 15.7 | 13.8 | 11.4 |
-| Arc without a limit, in | 19.8 | 20.6 | 21.3 | 21.8 | 22.5 | 22.9 | 23.5 | 24.1 | 25.0 |
+| Arc at the 2.0 V limit, in | 7.5 | 14.2 | 18.4 | 19.3 | 18.2 | 18.4 | 16.8 | 14.6 | 14.2 |
+| Arc without a limit, in | 18.9 | 20.8 | 21.8 | 23.3 | 23.8 | 24.2 | 24.8 | 25.4 | 26.5 |
 
-With its limiter the arc is longest from 2.8 to 3 turns, the manual starts from three, and
-the 17.1 in arc there is inside the claimed 15 to 20 in. The optimum exists because of the
+With its limiter the arc is longest from 2.8 to 3.1 turns, the manual starts from three, and
+the 18.2 in arc there is inside the claimed 15 to 20 in. The optimum exists because of the
 limiter: off tune the current climbs faster than the arc and trips sooner. Its
 position rests on the assumed lead inductance.
 
 | Leads, uH | 0 | 0.25 | 0.5 | 0.75 | 1.0 |
 |---|---|---|---|---|---|
-| Arc, in, over 0.05 to 0.3 ohm | 8.2–8.9 | 13.8–19.4 | 16.8–17.6 | 13.3–13.9 | 11.0–12.8 |
+| Arc, in, over 0.05 to 0.3 ohm | 8.0–8.6 | 15.7–17.9 | 18.2–22.1 | 15.9–16.7 | 11.7–13.7 |
 
 Those are at three turns; a builder with other leads would retune. The loop resistance
-matters little by comparison except at 0.25 uH, where 0.3 ohm stops the coil tripping.
+matters little by comparison except at 0.5 uH, where 0.3 ohm stops the coil tripping.
 
 ## Pulse width
 
@@ -96,10 +98,10 @@ Three turns, 100 Hz:
 
 | Pulse, us | 20 | 30 | 45 | 60 | 90 | 180 |
 |---|---|---|---|---|---|---|
-| Arc at the 0.7 V limit, in | 8.8 | 8.8 | 8.8 | 8.8 | 8.8 | 8.8 |
-| Arc at the 2.0 V limit, in | 13.3 | 17.1 | 17.1 | 17.1 | 17.1 | 17.1 |
-| Arc without a limit, in | 13.3 | 18.0 | 21.5 | 22.4 | 22.5 | 22.5 |
-| Power without a limit, W | 17 | 40 | 78 | 112 | 170 | 332 |
+| Arc at the 0.7 V limit, in | 9.3 | 9.3 | 9.3 | 9.3 | 9.3 | 9.3 |
+| Arc at the 2.0 V limit, in | 13.9 | 18.2 | 18.2 | 18.2 | 18.2 | 18.2 |
+| Arc without a limit, in | 13.9 | 19.0 | 23.1 | 23.8 | 23.8 | 23.8 |
+| Power without a limit, W | 15 | 37 | 72 | 99 | 146 | 343 |
 
 The manual says that past some width the arc stops growing and only thickens. The
 model does the same with no limit in play: beyond about 60 us the length holds
@@ -115,20 +117,20 @@ the bus:
 
 | Rate, Hz | Limited at 2.0 V | Unlimited, 45 us | 90 us | 180 us | Noted |
 |---|---|---|---|---|---|
-| 50 | 18 | 39 | 85 | 166 | 63 |
-| 150 | 53 | 117 | 254 | 495 | 195 |
+| 50 | 16 | 36 | 73 | 173 | 63 |
+| 150 | 49 | 107 | 218 | 507 | 195 |
 
 A coil that trips on every pulse draws far too little to match, so the noted
 currents point to a coil that was not tripping. The two are in the ratio of the pulse
 rates, so one pulse width fits both, and the unlimited model puts it between 45 and 90 us.
 
-This is the main disagreement. The tuned model reaches 2.55 V on the sense
-capacitor and so trips at the 2.0 V setting, about 26 us into every pulse. Either
-the model's primary current is too high, by roughly a quarter, or the noted
+This is the main disagreement. The tuned model reaches 2.21 V on the sense
+capacitor in a 90 us pulse and so trips at the 2.0 V setting, about 28 us in. Either
+the model's primary current is too high, by roughly a tenth, or the noted
 currents were taken at a higher setting. The next section shows the assumed inputs
 are uncertain enough to account for it.
 
-The junction stays below 75 C in every case, under the assumed heatsink.
+The junction stays below 91 C in every case, under the assumed heatsink.
 
 ## Spread over the assumptions
 
@@ -146,61 +148,63 @@ and are not probabilities for a real kit.
 | Secondary turns | 880 to 940 |
 | Breakout tip radius, mm | 0.2 to 2 |
 | Arc sustaining gradient, kV/cm | 1.5 to 3.0 |
-| Arc resistance, kohm | 110 to 440 |
+| Arc resistance, kohm | 25 to 100 |
 | Arc growth gain | 0.2 to 0.8 |
 
 | Result | 5 % | Median | 95 % |
 |---|---|---|---|
-| Peak current, no limit, A | 246 | 374 | 596 |
-| Peak sense, no limit, V | 1.7 | 3.4 | 6.4 |
-| Power, no limit, W | 305 | 573 | 1047 |
-| Arc, no limit, in | 16.2 | 21.9 | 28.1 |
-| Power at the 2.0 V limit, W | 14 | 36 | 340 |
-| Arc at the 2.0 V limit, in | 8.1 | 13.5 | 21.7 |
+| Peak current, no limit, A | 235 | 375 | 783 |
+| Peak sense, no limit, V | 1.6 | 3.4 | 9.3 |
+| Power, no limit, W | 289 | 537 | 1315 |
+| Arc, no limit, in | 16.9 | 23.0 | 28.8 |
+| Power at the 2.0 V limit, W | 13 | 38 | 330 |
+| Arc at the 2.0 V limit, in | 8.1 | 14.8 | 24.4 |
 
 Partial rank correlation of the unlimited results with the inputs that matter:
 
 | Input | Peak current | Power | Arc |
 |---|---|---|---|
-| Gate path delay | -0.73 | -0.84 | -0.82 |
-| Primary loop resistance | -0.49 | -0.31 | -0.79 |
-| Primary leads | 0.22 | 0.31 | 0.66 |
-| Arc sustaining gradient | 0.18 | 0.22 | -0.88 |
-| Arc growth gain | -0.39 | -0.20 | 0.26 |
-| Arc resistance | -0.12 | 0.05 | -0.45 |
+| Gate path delay | -0.76 | -0.85 | -0.76 |
+| Primary loop resistance | -0.45 | -0.31 | -0.79 |
+| Primary leads | -0.21 | -0.13 | 0.78 |
+| Arc sustaining gradient | 0.04 | 0.15 | -0.90 |
+| Arc growth gain | -0.26 | -0.13 | 0.07 |
+| Arc resistance | -0.31 | -0.29 | -0.92 |
 
 The mains and rectifier resistance, the tip radius and the secondary turns stay at
-0.2 or below.
+0.21 or below. The arc's capacitance per metre is not varied.
 
-33 of the 256 designs never trip at the 2.0 V setting. They draw 231 to 429 W at the
-longest pulse, and they are the only ones over 200 W with the limiter in place. A shorter
-pulse brings any of them down to the noted current. 15 of them stay under 380 W and give a
-limited arc inside the claimed 15 to 20 in. All 33 have a gate delay of at
-least 0.28 us, just above the 0.27 us used here, and most have short leads: a median of 0.27 uH against 0.60 for the rest.
+38 of the 256 designs never trip at the 2.0 V setting. They draw 226 to 462 W at the
+longest pulse, and all but 6 of the designs over 200 W with the limiter in place are among
+them. A shorter pulse brings any of them down to the noted current. 16 of them stay under
+380 W and give a limited arc inside the claimed 15 to 20 in. All 38 have a gate delay of at
+least 0.26 us, about the 0.27 us used here, and most have short leads: a median of 0.34 uH
+against 0.60 for the rest.
 
 Those two inputs are enough with everything else as in the file. At 90 us and 100 Hz,
 with the 2.0 V limit:
 
 | Gate delay, us | 0.1 | 0.2 | 0.27 | 0.3 | 0.4 | 0.5 |
 |---|---|---|---|---|---|---|
-| Peak current, 0.25 uH leads, A | 400 | 375 | 376 | 311 | 252 | 221 |
+| Peak current, 0.25 uH leads, A | 411 | 391 | 435 | 322 | 241 | 211 |
 | Trips | yes | yes | yes | yes | no | no |
-| Arc, in | 9.4 | 11.2 | 13.8 | 18.5 | 19.7 | 17.6 |
-| Peak current, 0.5 uH leads, A | 353 | 349 | 326 | 318 | 285 | 260 |
-| Trips | yes | yes | yes | yes | yes | yes |
-| Arc, in | 14.7 | 17.5 | 17.1 | 16.8 | 15.2 | 15.9 |
+| Arc, in | 8.8 | 11.2 | 15.7 | 18.2 | 21.5 | 19.8 |
+| Peak current, 0.5 uH leads, A | 365 | 342 | 308 | 300 | 270 | 247 |
+| Trips | yes | yes | yes | yes | yes | no |
+| Arc, in | 13.4 | 18.6 | 18.2 | 17.9 | 19.5 | 20.6 |
 
-So the mains currents, the arc length and the 2.0 V setting can all hold at once, with
-a gate path a little slower than typical and short leads. That is a consistent
-explanation and not a measurement: a higher limit setting would still do as well.
+So the mains currents and the 2.0 V setting can hold at once, with a gate path slower than
+typical. That is a consistent explanation and not a measurement: a higher limit setting
+would do as well.
 
 ngspice agrees at 0.2 and 0.4 us with both lead inductances. Its netlist is drawn from
 the component values, with the sense as a transformer and four 1N4148s, and it trips in
-the same three of the four cases, with the peak current within 0.5 % and the arc within
-1 %. At 0.27 us it does as well with 0.5 uH leads, and with 0.25 uH the peak current is
-within 0.7 %. Near there one very short feedback pulse decides the trip: at 0.26 us with
-0.25 uH leads both still trip, but a cycle apart and with peaks of 364 and 393 A. That tests the circuit and the switching. The coil's inductances and resonances and
-the arc's growth law go into both.
+the same three of the four cases, with the peak current and the arc within 0.5 %. At
+0.27 us the peak current is within 0.8 % with either lead inductance. The trip instant
+agrees within 0.2 % except at 0.2 us with 0.25 uH leads: the sense there grazes the limit
+and then holds through the half cycle, so a difference of 1 % in it moves the trip by
+0.65 us. That tests the circuit and the switching. The coil's inductances and resonances,
+the arc's load and its growth law go into both.
 
 ## The gate path
 
@@ -251,40 +255,42 @@ The shortest delay from which the kit no longer trips at 2.0 V, in ns:
 
 | Primary leads, uH | 0.10 | 0.15 | 0.25 | 0.35 | 0.50 |
 |---|---|---|---|---|---|
-| 0.10 ohm loop | 350 | 350 | 350 | 440 | 560 |
-| 0.15 ohm loop | 340 | 330 | 320 | 380 | 520 |
-| 0.25 ohm loop | 310 | 300 | 280 | 270 | 440 |
+| 0.10 ohm loop | 400 | 390 | 370 | 340 | 490 |
+| 0.15 ohm loop | 380 | 370 | 340 | 310 | 440 |
+| 0.25 ohm loop | 340 | 330 | 300 | 270 | 260 |
 
 Above it the noted 3.30 A fixes the pulse width rather than the delay:
 
-| Delay, ns | Leads, uH | Pulse for 3.30 A at 150 Hz, us | Power at 50 Hz, W | Arc, in |
+| Delay, ns | Leads, uH | Loop, ohm | Pulse for 3.30 A at 150 Hz, us | Arc, in |
 |---|---|---|---|---|
-| 340 | 0.25 | 82 to 105 | 65 | 20.4 |
-| 400 | 0.25 | 92 to 117 | 65 | 19.6 |
-| 450 | 0.25 | 106 to 133 | 65 | 18.7 |
-| 500 | 0.15 | 136 to 171 | 65 | 17.2 |
+| 400 | 0.25 | 0.15 | 100 to 129 | 21.5 |
+| 450 | 0.25 | 0.15 | 113 to 143 | 20.8 |
+| 500 | 0.15 | 0.15 | 139 to 174 | 19.5 |
+| 270 | 0.50 | 0.25 | 72 to 92 | 22.7 |
+| 270 | 0.35 | 0.3 | 82 to 104 | 21.6 |
 
-The pulse range is that of the line resistance. The 65 W at 50 Hz is 1.26 A to within the
-same uncertainty, so both noted currents come from one setting of the pulse width.
+The pulse range is that of the line resistance. A third of the power, at 50 Hz, is 1.26 A to
+within the same uncertainty, so both noted currents come from one setting of the pulse width.
 
-So the match is a delay of about 0.32 us or more, with leads of 0.35 uH or less. The
-schematic's transformer about reaches it with typical parts and leads of 0.25 uH or less.
-The manual's needs slow parts, a loose winding or more resistance in the loop. At the
-0.27 us used here, 90 us pulses at 150 Hz and the 2.0 V limit:
+So at the 0.15 ohm assumed the match is a delay of 0.31 us or more. The schematic's
+transformer reaches that with typical parts and the manual's needs slow parts or a loose
+winding. With more resistance in the loop the 0.27 us used here will do, at 90 us pulses,
+150 Hz and the 2.0 V limit:
 
 | Loop, ohm | Leads, uH | Trips | Power, W | Arc, in |
 |---|---|---|---|---|
-| 0.15 | 0.25 | yes | 33 | 13.8 |
-| 0.25 | 0.25 | yes | 69 | 17.0 |
-| 0.25 | 0.35 | no | 215 | 20.4 |
-| 0.3 | 0.25 | no | 193 | 19.4 |
-| 0.3 | 0.35 | no | 211 | 19.8 |
+| 0.15 | 0.25 | yes | 40 | 15.7 |
+| 0.25 | 0.25 | yes | 42 | 15.7 |
+| 0.25 | 0.35 | no | 192 | 22.1 |
+| 0.25 | 0.5 | no | 212 | 22.7 |
+| 0.3 | 0.25 | yes | 65 | 17.8 |
+| 0.3 | 0.35 | no | 189 | 21.6 |
+| 0.3 | 0.5 | no | 210 | 22.1 |
 
-The 0.3 ohm rows meet the noted 195 W, the claimed arc and the 2.0 V setting together. The
-skin effect puts the primary winding itself at only about 0.025 ohm, so that much would
-have to come from the capacitors, joints and board. With
-0.5 uH leads neither gets there with typical parts, and the limiter would have to have
-been set higher than 2.0 V.
+The rows that do not trip meet the noted 195 W and the 2.0 V setting together, with an arc
+an inch or two over the claimed 20 in. The sense is within 1 % of the limit at 0.25 ohm and
+0.5 uH, so that row is marginal. The skin effect puts the primary winding itself at only
+about 0.025 ohm, so the rest would have to come from the capacitors, joints and board.
 
 The gate path values are typical ones from datasheets, the IGBT is a simple model fitted
 to its gate charge curve, and board wiring is left out. The figures are good to some tens
@@ -293,7 +299,7 @@ of nanoseconds.
 ## What would settle it
 
 In order of value: the delay from a primary current zero to the bridge output
-switching, which a two-channel scope shows; the primary current waveform over one
+switching, which a two-channel scope shows; the resistance of the primary loop; the primary current waveform over one
 pulse, from the same trace; the turns of the gate transformer; the length of the primary
 leads; the secondary's resonant frequency; and the toroid's overall diameter.
 

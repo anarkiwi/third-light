@@ -14,7 +14,6 @@ from thirdlight.discharge.dbm import Discharge
 from thirdlight.discharge.filament import path_resistance, series_resistance
 from thirdlight.discharge.streamer import (
     COOLING_TIME,
-    FRITZ_RESISTANCE,
     GROWTH_GAIN,
     SUSTAINING_GRADIENT,
 )
@@ -22,6 +21,7 @@ from thirdlight.em.capacitance import lumped_capacitance
 from thirdlight.geometry import Toroid
 
 CHANNEL_STEPS = 512
+FRITZ_RESISTANCE = 220.0e3
 
 
 @dataclass

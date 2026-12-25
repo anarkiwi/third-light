@@ -49,6 +49,20 @@ def array_namespace():
     return np
 
 
+def cholesky(matrix):
+    """Lower factor of ``matrix`` on the active backend, raising where it is indefinite.
+
+    CuPy's default is to return NaNs there, NumPy's to raise ``LinAlgError``.
+    """
+    if selected() == "cuda":
+        import cupy  # pylint: disable=import-outside-toplevel
+        import cupyx  # pylint: disable=import-outside-toplevel
+
+        with cupyx.errstate(linalg="raise"):
+            return cupy.linalg.cholesky(cupy.asarray(matrix))
+    return np.linalg.cholesky(matrix)
+
+
 def asnumpy(x):
     """Return ``x`` as a NumPy array, copying off the device if needed."""
     return np.asarray(x.get() if hasattr(x, "get") else x)

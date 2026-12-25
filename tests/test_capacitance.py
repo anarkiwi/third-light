@@ -9,6 +9,7 @@ import pytest
 from scipy.constants import epsilon_0
 from scipy.integrate import quad
 
+from thirdlight.backend import asnumpy
 from thirdlight.em.capacitance import (
     capacitance_matrix,
     lumped_capacitance,
@@ -30,7 +31,7 @@ SECONDARY = Solenoid(
 PRIMARY = Primary(inner_radius=0.115, turns=5.5, pitch=0.012)
 TOP_LOAD = Toroid(major_radius=0.15, minor_radius=0.05, height=0.62)
 
-# Medhurst, Wireless Engineer 24(281), Feb 1947, table of C[pF] = H * D[cm].
+# Medhurst, docs/design.md [9], table of C[pF] = H * D[cm].
 
 
 def ring_quadrature(r, z_field, a, z_source):
@@ -194,7 +195,7 @@ def test_capacitance_matrix_inverts_the_potential_matrix(sections):
     matrix = potential_matrix(rings, ground_plane=True)
     condition = np.linalg.cond(matrix)
     assert condition < 10.0 * len(rings)
-    residual = capacitance_matrix(rings) @ matrix - np.eye(len(rings))
+    residual = asnumpy(capacitance_matrix(rings)) @ matrix - np.eye(len(rings))
     assert np.abs(residual).max() < sys.float_info.epsilon * condition
 
 

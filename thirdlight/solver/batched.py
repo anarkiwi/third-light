@@ -4,8 +4,8 @@
 eigendecomposition of every switch state, the two state-matrix rows the
 comparator and the commutation test read, and a table of driver scalars -- and
 :func:`run` steps them with no Python in the interval loop. The model is that of
-:func:`~thirdlight.solver.stepping.simulate` less a grown channel, the top-node load
-and the history, and takes burst edges from a table laid out per design. See §3.3 of
+:func:`~thirdlight.solver.stepping.simulate` less a grown channel and the top-node load,
+and takes burst edges from a table laid out per design. See §3.3 of
 docs/design.md.
 
 Every rule of :mod:`thirdlight.solver.kernels` holds: nothing is allocated inside
@@ -22,6 +22,7 @@ from gateburner.kernels import Kernel, fmax, fmin, nextafter, source
 from thirdlight import backend
 from thirdlight.circuit import with_streamer
 from thirdlight.circuit.devices import STATES, polarity
+from thirdlight.solver import stepping
 from thirdlight.solver.kernels import (
     SERIES,
     advance,
@@ -41,6 +42,8 @@ BLANKING, SATURATION, KNEE, LOOP, LIMITED = 15, 16, 17, 18, 19
 DRIVE = 20
 GROWTH, GRADIENT, COOLING, OHMIC, MINIMUM, TOLERANCE = 0, 1, 2, 3, 4, 5
 CHANNEL = 6
+TIME, GATE, SWITCH, OFFSET, SUPPLY, LENGTH, LEVEL, SHED, SENSE = range(9)
+TAPE = 9
 
 POLARITY = polarity(np.arange(STATES))
 
@@ -81,6 +84,7 @@ class Packed:  # pylint: disable=too-many-instance-attributes
     designs: int
     reservoir: bool
     drivers: tuple
+    networks: tuple
     levels: np.ndarray
     channel: np.ndarray
     stress: np.ndarray
@@ -114,6 +118,7 @@ class Batched:  # pylint: disable=too-many-instance-attributes
     steps: np.ndarray
     state: np.ndarray
     length: np.ndarray
+    results: list | None = None
 
 
 def _stack(values, dtype):
@@ -179,10 +184,10 @@ def _eigen(machines, levels):
     return lams, bases, inverses, injects
 
 
-def _levels(streamers, reach):
+def _levels(streamers, reach, designs):
     """Channel capacitance of every level up to a length of ``reach``, design-major."""
     if streamers is None:
-        return np.ones((1, 1))
+        return np.ones((1, designs))
     count = 1 + max(s.level(reach) for s in streamers)
     return np.array([[s.capacitance_at(k) for s in streamers] for k in range(count)])
 
@@ -271,7 +276,7 @@ def pack(machines, dtype=np.float64, load=None, streamers=None, reach=REACH):
     if not machines:
         raise ValueError("pack needs at least one machine")
     _reject(machines)
-    levels = _levels(streamers, reach)
+    levels = _levels(streamers, reach, len(machines))
     if streamers is not None:
         streamers = list(streamers)
         machines = [
@@ -313,6 +318,7 @@ def pack(machines, dtype=np.float64, load=None, streamers=None, reach=REACH):
         designs=len(machines),
         reservoir=bool(nets[0].bus.reservoir),
         drivers=tuple(m.driver for m in machines),
+        networks=tuple(nets),
         levels=levels,
         channel=channel,
         stress=np.ascontiguousarray(stress, dtype=dtype),
@@ -477,16 +483,19 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
     steps,
     state,
     lengths,
+    tape,
     d,
 ):
     """Step design ``d`` until its own end time, accumulating its observables.
 
-    Mirrors :func:`~thirdlight.solver.stepping.simulate` without the grown channel,
-    the load injection or the history: every temporary is a column of the
+    Mirrors :func:`~thirdlight.solver.stepping.simulate` without the grown channel or
+    the load injection: every temporary is a column of the
     caller's ``work``, and the observables are integrated in flight with each
     interval closed under the weights of the sample that opened it. ``state``
     and ``lengths`` hold the design's state on entry and on return. A channel past the
-    last level packed ends the run with a negative step count.
+    last level packed ends the run with a negative step count. ``tape`` takes the
+    samples a :class:`~thirdlight.solver.stepping.Result` is made of, as far as it has
+    room for them.
 
     The driver scalars are read out in double whatever the batch is packed in:
     they set the clock, and a float32 time base would not resolve a step.
@@ -524,7 +533,7 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
     if arcs:
         level = _level(length, minimum, tolerance)
     sign_i, sign_fb, t = 0.0, 0.0, 0.0
-    peak_i, peak_v, drawn, lost, taken = 0.0, 0.0, 0.0, 0.0, 0
+    peak_i, peak_v, drawn, lost, shed, taken = 0.0, 0.0, 0.0, 0.0, 0.0, 0
     sampled = False
     left, drop_l, swing_l, switch_l = 0.0, 0.0, 0.0, 0
     while True:
@@ -548,7 +557,7 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
             stored = 0.5 * before * x[tip, d] ** 2
             if after > before:
                 x[tip, d] *= before / after
-            lost += stored - 0.5 * after * x[tip, d] ** 2
+            shed += stored - 0.5 * after * x[tip, d] ** 2
         supply = _supply(t, burst_start, bus, initial, final, rise, ramped)
         u[0, d], u[1, d], u[2, d] = 0.0, 0.0, supply
         if sign_i == 0.0:
@@ -578,6 +587,14 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
             if arcs:
                 lost += _branch(drop_s, top - top_l, width, ohmic, levels[held, d])
             taken += 1
+        if taken < tape.shape[1]:
+            tape[TIME, taken, d], tape[GATE, taken, d] = t, gate
+            tape[SWITCH, taken, d], tape[LEVEL, taken, d] = switch, level
+            tape[OFFSET, taken, d], tape[SUPPLY, taken, d] = u[0, d], supply
+            tape[LENGTH, taken, d], tape[SHED, taken, d] = length, shed
+            tape[SENSE, taken, d] = sense
+            for i in range(size):
+                tape[TAPE + i, taken, d] = x[i, d]
         peak_length = fmax(peak_length, length)
         top_l, drop_s = top, top - x[tip, d]
         for i in range(size):
@@ -696,7 +713,7 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
                 value += lead[i, d] * x[i, d]
             sign_fb = 0.0 if value == 0.0 else math.copysign(1.0, value)
     totals[0, d], totals[1, d] = peak_i, peak_v
-    totals[2, d], totals[3, d] = drawn, lost
+    totals[2, d], totals[3, d] = drawn, lost + shed
     totals[4, d], totals[5, d], totals[6, d] = peak_sense, trip, peak_length
     lengths[d] = length
     steps[d] = taken
@@ -706,17 +723,46 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
 
 _STEP = Kernel(
     _step_design,
-    wide=("edges", "levels", "channel", "ends", "totals", "state", "lengths"),
+    wide=("edges", "levels", "channel", "ends", "totals", "state", "lengths", "tape"),
 )
 
 
-def run(packed, duration, x0=None, length0=0.0):
+def _results(packed, tape, steps):
+    """The recorded histories, each as :func:`simulate` returns its own."""
+    out = []
+    for d, (network, taken) in enumerate(zip(packed.networks, steps)):
+        rows = tape[:, : taken + 1, d]
+        level = rows[LEVEL].astype(int)
+        out.append(
+            stepping.Result(
+                t=rows[TIME].copy(),
+                x=rows[TAPE:].T.copy(),
+                gate=rows[GATE].astype(np.int8),
+                state=rows[SWITCH].astype(np.int8),
+                u=np.stack([rows[OFFSET], np.zeros(taken + 1), rows[SUPPLY]], axis=1),
+                network=network,
+                length=rows[LENGTH].copy(),
+                channel=packed.levels[level, d] * packed.arcs,
+                loss=rows[SHED].copy(),
+                resistance=np.full(taken + 1, packed.channel[OHMIC, d]),
+                channel_state=float(rows[LENGTH, -1]) if packed.arcs else None,
+                sense=rows[SENSE].copy(),
+            )
+        )
+    return out
+
+
+def run(
+    packed, duration, x0=None, length0=0.0, record=False
+):  # pylint: disable=too-many-locals
     """Step every design of ``packed`` for ``duration`` seconds, on the active backend.
 
     ``duration`` is one time or one per design. ``x0`` and ``length0`` are the state and
     spark length each design starts from, as :attr:`Batched.state` and
     :attr:`Batched.length` hold them, so a run can follow on from another. ``x0`` may
-    leave off the channel's own row. The scratch is allocated once for the batch and
+    leave off the channel's own row. ``record`` keeps the history of every design as
+    :attr:`Batched.results`, for which the batch is stepped twice, the first time to
+    count the samples. The scratch is allocated once for the batch and
     indexed by design, so the kernel itself allocates nothing.
     """
     designs = packed.designs
@@ -758,19 +804,26 @@ def run(packed, duration, x0=None, length0=0.0):
     start = np.zeros((packed.size, designs))
     if x0 is not None:
         start[: len(x0)] = x0
-    state = ctx.asarray(start, np.float64)
-    lengths = ctx.asarray(np.array(np.broadcast_to(length0, designs)), np.float64)
     steps = xp.zeros(designs, np.int64)
     resident = [
         ctx.asarray(a, a.dtype) if isinstance(a, np.ndarray) else a for a in constants
     ]
-    ctx.launch(_STEP, designs, *resident, work, inputs, totals, steps, state, lengths)
-    totals, steps, state = ctx.host(totals), ctx.host(steps), ctx.host(state)
-    passed = np.flatnonzero(steps < 0)
-    if passed.size:
-        raise ValueError(
-            f"the sparks of designs {passed.tolist()} outgrew the reach they were packed for"
-        )
+    samples = 0
+    for _ in range(1 + record):
+        state = ctx.asarray(start.copy(), np.float64)
+        lengths = ctx.asarray(np.array(np.broadcast_to(length0, designs)), np.float64)
+        tape = xp.zeros((TAPE + packed.size, samples, designs))
+        outputs = work, inputs, totals, steps, state, lengths, tape
+        ctx.launch(_STEP, designs, *resident, *outputs)
+        taken = ctx.host(steps)
+        passed = np.flatnonzero(taken < 0)
+        if passed.size:
+            raise ValueError(
+                f"the sparks of designs {passed.tolist()} outgrew the reach they were "
+                "packed for"
+            )
+        samples = int(taken.max()) + 1
+    totals, state, tape = ctx.host(totals), ctx.host(state), ctx.host(tape)
     return Batched(
         peak_current=totals[0],
         peak_voltage=totals[1],
@@ -779,7 +832,8 @@ def run(packed, duration, x0=None, length0=0.0):
         peak_sense=totals[4],
         trip=totals[5],
         peak_length=totals[6],
-        steps=steps,
+        steps=taken,
         state=state,
         length=ctx.host(lengths),
+        results=_results(packed, tape, taken) if record else None,
     )

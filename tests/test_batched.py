@@ -131,6 +131,26 @@ def arc(item, onset=5e-4, **changes):
     return replace(model, breakout=peek, cooling=20 * STEP, growth=5.0e3, **changes)
 
 
+def same_history(mine, theirs, rel):
+    """Assert two runs' samples, and the ledger read off them, agree."""
+    for name in ("gate", "state"):
+        np.testing.assert_array_equal(getattr(mine, name), getattr(theirs, name))
+    names = ("t", "x", "u", "length", "channel", "loss", "resistance", "sense")
+    for name in (*names, "energy", "channel_energies"):
+        want = getattr(theirs, name)
+        scale = float(np.abs(want).max())
+        np.testing.assert_allclose(
+            getattr(mine, name), want, rtol=rel, atol=rel * scale, err_msg=name
+        )
+    if theirs.channel_state is None:
+        assert mine.channel_state is None
+    else:
+        assert mine.channel_state == pytest.approx(theirs.channel_state, rel=rel)
+    ours, reference = mine.losses(), theirs.losses()
+    assert ours.total == pytest.approx(reference.total, rel=rel)
+    assert ours.switching.total == pytest.approx(reference.switching.total, rel=rel)
+
+
 def compare(  # pylint: disable=too-many-locals
     machines, steps, rel=1e-9, x0=None, arcs=None, length0=0.0
 ):
@@ -141,7 +161,7 @@ def compare(  # pylint: disable=too-many-locals
     """
     duration = steps * STEP
     packed = batched.pack(machines, streamers=arcs)
-    out = batched.run(packed, duration, x0, length0)
+    out = batched.run(packed, duration, x0, length0, record=True)
     assert packed.designs == len(machines)
     for d, item in enumerate(machines):
         result = simulate(
@@ -171,6 +191,7 @@ def compare(  # pylint: disable=too-many-locals
         over = limiter is not None and result.sense >= limiter.threshold
         trip = result.t[np.argmax(over)] if np.any(over) else math.nan
         assert out.trip[d] == pytest.approx(trip, rel=rel, nan_ok=True)
+        same_history(out.results[d], result, rel)
     return out
 
 
@@ -232,6 +253,11 @@ def test_a_spark_past_the_packed_reach_is_refused():
     packed = batched.pack([item], streamers=[arc(item)], reach=1e-4)
     with pytest.raises(ValueError, match=r"designs \[0\] outgrew the reach"):
         batched.run(packed, TINY * STEP)
+
+
+def test_a_run_keeps_no_history_unless_asked():
+    out = batched.run(batched.pack([machine()]), 20 * STEP)
+    assert out.results is None
 
 
 def test_a_note_schedule_matches_the_reference_stepper():

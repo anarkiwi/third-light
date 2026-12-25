@@ -393,6 +393,43 @@ def _secant(pairs, ports=FEEDBACK):
     return dict(zip(ports, ends[1] + step))
 
 
+def _settle(machine, streamer, count, passes, rtol, guess, rest, tail):
+    """The passes of :func:`equilibrium`, as a generator that is sent its bursts.
+
+    It yields the machine, spark length and bus voltage each burst is to start from,
+    and returns the settled cycle.
+    """
+    model = machine.thermal.model
+    interrupter = machine.driver.interrupter
+    gap = interrupter.period - calibration.span(machine, tail)
+    hot = None if guess is None else dict.fromkeys(FEEDBACK, float(guess))
+    length, bus, settled, pairs = 0.0, None, None, []
+    for _ in range(passes):
+        tuned = machine if hot is None else _retuned(machine, hot["coil"])
+        result = yield tuned, length, bus
+        bus = calibration.recharge(machine, result, gap)
+        junction = None if hot is None else hot["igbt"]
+        spans, joules = energies(result, count, junction, interrupter.on_time)
+        settled = steady(model, spans, joules, gap, rest)
+        if streamer is not None:
+            length = streamer.advance(result.channel_state, 0.0, 0.0, gap)
+        after = {port: settled.burst[port] for port in FEEDBACK}
+        if hot is not None:
+            if _converged(hot, after, model.ambient, rtol):
+                return settled
+            pairs.append((hot, after))
+        hot = after if len(pairs) < 2 else _secant(pairs)
+    return replace(settled, converged=False)
+
+
+def _answer(cycle, result):
+    """Send one burst to a cycle: its next request, or None and what it settled at."""
+    try:
+        return cycle.send(result), None
+    except StopIteration as done:
+        return None, done.value
+
+
 def equilibrium(
     machine,
     streamer=None,
@@ -410,24 +447,41 @@ def equilibrium(
     closed form. ``guess`` starts it off ambient, which its fixed point does not
     depend on; a coil in thermal runaway has none, and comes back not converged.
     """
-    model = machine.thermal.model
-    interrupter = machine.driver.interrupter
-    gap = interrupter.period - calibration.span(machine, tail)
-    hot = None if guess is None else dict.fromkeys(FEEDBACK, float(guess))
-    length, bus, settled, pairs = 0.0, None, None, []
-    for _ in range(passes):
-        tuned = machine if hot is None else _retuned(machine, hot["coil"])
+    cycle = _settle(machine, streamer, count, passes, rtol, guess, rest, tail)
+    wanted, settled = _answer(cycle, None)
+    while wanted is not None:
+        tuned, length, bus = wanted
         result = calibration.burst(tuned, streamer, length, tail, bus=bus)
-        bus = calibration.recharge(machine, result, gap)
-        junction = None if hot is None else hot["igbt"]
-        spans, joules = energies(result, count, junction, interrupter.on_time)
-        settled = steady(model, spans, joules, gap, rest)
-        if streamer is not None:
-            length = streamer.advance(result.channel_state, 0.0, 0.0, gap)
-        after = {port: settled.burst[port] for port in FEEDBACK}
-        if hot is not None:
-            if _converged(hot, after, model.ambient, rtol):
-                return settled
-            pairs.append((hot, after))
-        hot = after if len(pairs) < 2 else _secant(pairs)
-    return replace(settled, converged=False)
+        wanted, settled = _answer(cycle, result)
+    return settled
+
+
+def equilibria(
+    machines,
+    streamers=None,
+    count=WINDOWS,
+    passes=PASSES,
+    rtol=RTOL,
+    guess=None,
+    rest=REST,
+    tail=5.0,
+    **packing,
+):
+    """:func:`equilibrium` of many designs at once, on the batched stepper.
+
+    Each pass steps only the designs still settling. The channel model is the scalar
+    one, and ``packing`` goes to :func:`~thirdlight.solver.batched.pack`.
+    """
+    models = [None] * len(machines) if streamers is None else list(streamers)
+    cycles = [
+        _settle(m, s, count, passes, rtol, guess, rest, tail)
+        for m, s in zip(machines, models, strict=True)
+    ]
+    answers = [_answer(cycle, None) for cycle in cycles]
+    while live := [d for d, (wanted, _) in enumerate(answers) if wanted is not None]:
+        tuned, lengths, buses = zip(*(answers[d][0] for d in live))
+        arcs = None if streamers is None else [models[d] for d in live]
+        out = calibration.bursts(tuned, arcs, lengths, tail, buses, **packing)
+        for d, result in zip(live, out.results):
+            answers[d] = _answer(cycles[d], result)
+    return [settled for _, settled in answers]

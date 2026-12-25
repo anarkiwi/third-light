@@ -327,6 +327,12 @@ refused. The basis is therefore larger by the level count, which is logarithmic 
 reach over the immaterial length and inverse in the level tolerance: hundreds of
 levels, so an arc batch is chunked to far fewer designs than the figure above.
 
+A recorded run returns each design's samples as the `Result` the reference stepper
+makes, so the ledger of §3.5 and the thermal cycle of §3.6 read either. The batch is
+stepped once to count the samples and again to keep them, which sizes the tape exactly.
+`thermal.equilibria` settles many designs this way and shares its passes with
+`equilibrium`.
+
 Precision: float64 for matrix assembly, inversion and eigen-solve; float32
 optional for stepping, gated by a conservation-of-energy check on a lossless test
 circuit. P conditioning is benign — cond(P) grows linearly at about 3.3 per ring,
@@ -1027,6 +1033,8 @@ black, pylint, PySpice (ngspice) for circuit cross-checks.
 | Batched burst edges | the padded edge table against `Interrupter.edges` | exact |
 | Batched arc | spark length, energies and state with a scalar channel, against `simulate` | 1e-9 |
 | Batched operating points | settled power and length of each design, against `operating_point` alone | 1e-6 |
+| Batched history | every sample, the stored energy and the loss ledger against `simulate` | 1e-9 |
+| Batched temperatures | each design's settled cycle against `equilibrium` alone | 1e-6 |
 | Batched packing | every design the model does not carry rejected, by cause | exact |
 | Per-target build | each kernel compiled once, in dependency order, seeing its own siblings | exact |
 | Device build | every kernel of the CUDA build constructs, which needs no device | exact |

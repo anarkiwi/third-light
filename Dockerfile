@@ -19,6 +19,16 @@ ENV THIRDLIGHT_BACKEND=cpu
 CMD ["sh", "-c", "pytest && NUMBA_DISABLE_JIT=1 pytest --cov=thirdlight \
     --cov-report=term-missing --cov-fail-under=85"]
 
+# Circuit comparison against ngspice; the build fails without the simulator, since the
+# tests skip without it.
+FROM deps AS spice
+RUN apt-get update && apt-get install -y --no-install-recommends ngspice \
+    && rm -rf /var/lib/apt/lists/* && ngspice --version
+COPY . /src
+RUN pip install --no-cache-dir --no-deps -e .
+ENV THIRDLIGHT_BACKEND=cpu
+CMD ["pytest", "tests/test_spice.py"]
+
 FROM deps AS lint
 COPY . /src
 RUN pip install --no-cache-dir --no-deps -e .

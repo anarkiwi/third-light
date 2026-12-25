@@ -14,6 +14,7 @@ from thirdlight.solver.propagator import _SERIES, _SERIES_LIMIT
 SERIES = _SERIES
 SERIES_LIMIT = _SERIES_LIMIT
 _HALVINGS = 60
+_OMEGA_TAIL = -50.0
 
 
 @source
@@ -208,3 +209,21 @@ def bisect(
         else:
             high = mid
     return 0.5 * (low + high)
+
+
+@source
+def wright_omega(x):
+    """Real root w of w + ln w = x, by two Fritsch-Shafer-Crowley corrections."""
+    if x < _OMEGA_TAIL:
+        return math.exp(x)
+    if x < -2.0:
+        w = math.exp(x)
+    elif x < 1.0:
+        w = math.exp(2.0 * (x - 1.0) / 3.0)
+    else:
+        w = x - math.log(x) + math.log(x) / x
+    for _ in range(2):
+        r = x - w - math.log(w)
+        q = 2.0 * (w + 1.0) * (w + 1.0 + 2.0 * r / 3.0)
+        w *= 1.0 + r / (w + 1.0) * (q - r) / (q - 2.0 * r)
+    return w

@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 import pytest
+from scipy.special import wrightomega
 from scipy.optimize import brentq
 
 from test_propagator import CASES, FRACTIONS, series_rlc
@@ -303,3 +304,10 @@ def test_bisect_reports_a_pinned_functional_that_never_enters_at_once(call):
     ends = (x, prop.advance(x, u, step))
     assert packed.bisect(call, 0.0, step, sign, 0.0, 0) == 0.0
     assert _crossing(prop, ends, u, (c, 0.0), step, sign) == 0.0
+
+
+def test_wright_omega_matches_scipy(call):
+    """Across the tail, both series starts and the range a sense network spans."""
+    x = np.concatenate([np.linspace(-60.0, 60.0, 241), [-2.0, 1.0, 1e3]])
+    got = [call(kernels.wright_omega, v) for v in x]
+    np.testing.assert_allclose(got, wrightomega(x), rtol=1e-14)

@@ -261,7 +261,8 @@ A trip latches until the next burst. The bridge stops at the next negative-going
 feedback crossing, after the gate delay, which is the clock edge of the usual
 flip-flop synchroniser; within `blanking` of the burst start it stops at once, as
 drivers do that hold the flip-flop's preset through the start of the burst. The
-batched stepper refuses a limiter as it refuses a streamer.
+batched stepper carries the same sense and latch, with the Wright omega function
+evaluated in the kernel.
 
 ### 3.3 GPU execution model
 
@@ -1015,7 +1016,7 @@ black, pylint, PySpice (ngspice) for circuit cross-checks.
 | Objective | the machine built by hand at the same point; a rejected point is a wall | exact |
 | Batched stepper | every design's observables and final state against `simulate` | 1e-9, lands at 1e-12 |
 | Batched interval count | the intervals each design takes, against `simulate`'s own | exact |
-| Batched burst edges | the analytic edge index against `Interrupter.edges` | exact |
+| Batched burst edges | the padded edge table against `Interrupter.edges` | exact |
 | Batched packing | every design the model does not carry rejected, by cause | exact |
 | Per-target build | each kernel compiled once, in dependency order, seeing its own siblings | exact |
 | Device build | every kernel of the CUDA build constructs, which needs no device | exact |

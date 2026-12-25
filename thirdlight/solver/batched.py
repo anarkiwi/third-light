@@ -5,7 +5,8 @@ eigendecomposition of every switch state, the two state-matrix rows the
 comparator and the commutation test read, and a table of driver scalars -- and
 :func:`run` steps them with no Python in the interval loop. The model is that of
 :func:`~thirdlight.solver.stepping.simulate` less the streamer, the top-node load
-and the history; see §3.3 of docs/design.md.
+and the history, and takes burst edges from a table laid out per design. See §3.3 of
+docs/design.md.
 
 Every rule of :mod:`thirdlight.solver.kernels` holds: nothing is allocated inside
 a kernel, complex data is carried as separate real and imaginary arrays, and the
@@ -20,7 +21,6 @@ from gateburner.kernels import Kernel, fmax, fmin, nextafter, source
 
 from thirdlight import backend
 from thirdlight.circuit.devices import STATES, polarity
-from thirdlight.control.interrupter import Interrupter
 from thirdlight.solver.kernels import (
     SERIES,
     advance,
@@ -29,12 +29,15 @@ from thirdlight.solver.kernels import (
     modal,
     restore,
     row,
+    wright_omega,
 )
 from thirdlight.solver.propagator import Propagator
 
 STEP, GAIN, TAU, DELAY, DEAD, BUS = 0, 1, 2, 3, 4, 5
-ON_TIME, PERIOD, INITIAL, FINAL, RISE, GATED, RAMPED = 6, 7, 8, 9, 10, 11, 12
-DRIVE = 13
+INITIAL, FINAL, RISE, RAMPED = 6, 7, 8, 9
+THRESHOLD, BURDEN, HOLD, BLEED, RATIO = 10, 11, 12, 13, 14
+BLANKING, SATURATION, KNEE, LOOP, LIMITED = 15, 16, 17, 18, 19
+DRIVE = 20
 
 POLARITY = polarity(np.arange(STATES))
 
@@ -49,7 +52,7 @@ class Packed:  # pylint: disable=too-many-instance-attributes
     """Constants of a batch of designs, every array with the design on its last axis.
 
     ``drive`` is one table of the per-design driver scalars, rows :data:`STEP`
-    through :data:`RAMPED`, rather than one array each: the parfor gufunc's
+    through :data:`LIMITED`, rather than one array each: the parfor gufunc's
     compile time grows superlinearly in how many arrays it is handed.
     """
 
@@ -73,6 +76,7 @@ class Packed:  # pylint: disable=too-many-instance-attributes
     inputs: int
     designs: int
     reservoir: bool
+    drivers: tuple
 
     @property
     def dtype(self):
@@ -81,8 +85,11 @@ class Packed:  # pylint: disable=too-many-instance-attributes
 
 
 @dataclass(frozen=True)
-class Batched:
-    """Observables of a batch run: four totals and an interval count per design.
+class Batched:  # pylint: disable=too-many-instance-attributes
+    """Observables of a batch run, one value per design.
+
+    ``peak_sense`` is the most a limiter's hold capacitor reached and ``trip`` the first
+    instant it held the threshold, NaN if it never did.
 
     ``state`` is the state each design finished at, design-major like everything
     the kernel was handed.
@@ -92,6 +99,8 @@ class Batched:
     peak_voltage: np.ndarray
     input_energy: np.ndarray
     dissipation: np.ndarray
+    peak_sense: np.ndarray
+    trip: np.ndarray
     steps: np.ndarray
     state: np.ndarray
 
@@ -117,17 +126,6 @@ def _reject(machines):
             raise ValueError(
                 f"design {d} carries a streamer, whose channel capacitance re-levels "
                 "mid-run and rebuilds the propagators"
-            )
-        if machine.driver.limiter is not None:
-            raise ValueError(
-                f"design {d} carries a current limiter, whose sense is integrated "
-                "beside the network rather than in it"
-            )
-        gating = machine.driver.interrupter
-        if gating is not None and not isinstance(gating, Interrupter):
-            raise ValueError(
-                f"design {d} is gated by a {type(gating).__name__}, whose note "
-                "schedule is array data, not the scalars a plain Interrupter is"
             )
     shapes = {
         (m.network.size, m.network.b.shape[-1], m.network.modes) for m in machines
@@ -157,7 +155,7 @@ def _eigen(machines):
 def _drive(machine, dtype):
     """One design's column of the driver-scalar table."""
     driver = machine.driver
-    gating, ramp = driver.interrupter, driver.ramp
+    ramp, limiter = driver.ramp, driver.limiter
     column = np.zeros(DRIVE, dtype=dtype)
     column[STEP] = machine.step
     column[GAIN] = machine.network.bridge.gain
@@ -165,10 +163,6 @@ def _drive(machine, dtype):
     column[DELAY] = driver.delay
     column[DEAD] = driver.dead_time
     column[BUS] = driver.bus
-    column[PERIOD] = 1.0 if gating is None else gating.period
-    column[GATED] = gating is not None
-    if gating is not None:
-        column[ON_TIME] = gating.on_time
     column[RAMPED] = ramp is not None
     if ramp is not None:
         column[INITIAL], column[FINAL], column[RISE] = (
@@ -176,14 +170,43 @@ def _drive(machine, dtype):
             ramp.final,
             ramp.rise,
         )
+    column[LIMITED] = limiter is not None
+    if limiter is not None:
+        column[THRESHOLD] = limiter.threshold
+        column[BURDEN] = limiter.burden
+        column[HOLD] = limiter.capacitance
+        column[BLEED] = limiter.bleed
+        column[RATIO] = limiter.ratio
+        column[BLANKING] = limiter.blanking
+        column[SATURATION] = limiter.saturation
+        column[KNEE] = 2.0 * limiter.thermal
+        column[LOOP] = limiter.burden + 2.0 * limiter.ohmic
     return column
+
+
+def _schedule(drivers, duration):
+    """Burst edges of each design and whether each opens a burst, padded with infinity.
+
+    Row zero is the state at the start, where an ungated design is always on.
+    """
+    edges = [driver.edges(duration) for driver in drivers]
+    rows = 1 + max(times.size for times in edges)
+    when = np.full((rows, len(drivers)), math.inf)
+    opens = np.ones((rows, len(drivers)), dtype=np.int8)
+    for d, (driver, times) in enumerate(zip(drivers, edges)):
+        when[0, d] = 0.0
+        when[1 : 1 + times.size, d] = times
+        if driver.interrupter is not None:
+            after = np.concatenate(([0.0], np.nextafter(times, math.inf)))
+            opens[: after.size, d] = driver.interrupter.active(after)
+    return when, opens
 
 
 def pack(machines, dtype=np.float64, load=None):
     """Batch constants of ``machines``, each stepped at its own :attr:`Machine.step`.
 
     ``load`` exists only to be refused: a top-node injection is an arbitrary
-    Python callable and has no place in the kernel. Streamers, limiters, melodies,
+    Python callable and has no place in the kernel. Streamers,
     designs of disagreeing shape and inexact propagators are refused too.
     """
     if load is not None:
@@ -228,18 +251,8 @@ def pack(machines, dtype=np.float64, load=None):
         inputs=nets[0].b.shape[-1],
         designs=len(machines),
         reservoir=bool(nets[0].bus.reservoir),
+        drivers=tuple(m.driver for m in machines),
     )
-
-
-@source
-def _edge_time(edge, period, on_time, duration):
-    """Time of interrupter edge ``edge``, or infinity once it passes ``duration``.
-
-    Edges alternate off at k period + on_time and on at (k + 1) period, so the
-    even ones end a burst and the odd ones start the next.
-    """
-    when = (edge // 2) * period + (on_time if edge % 2 == 0 else period)
-    return when if when <= duration else math.inf
 
 
 @source
@@ -286,6 +299,14 @@ def _queue(t, sign, gate, count, t0, g0, t1, g1, delay, dead):
 
 
 @source
+def _sense_rate(held, current, burden, hold, bleed, ratio, saturation, knee, loop):
+    """Rate the limiter's hold capacitor charges at, as ``Limiter.charge`` less its bleed."""
+    reach = burden * abs(current) / ratio - held + saturation * loop
+    omega = wright_omega(reach / knee + math.log(saturation * loop / knee))
+    return (fmax(knee / loop * omega - saturation, 0.0) - held / bleed) / hold
+
+
+@source
 def _conduction(a0, b0, rows, offsets, x, u, gate, size, inputs, d):
     """Polarity a blocked bridge starts to conduct with, or 0 while it stays blocked.
 
@@ -324,6 +345,8 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
     drive,
     sigma,
     series,
+    edges,
+    opens,
     size,
     loops,
     inputs,
@@ -341,7 +364,8 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
     Mirrors :func:`~thirdlight.solver.stepping.simulate` without the streamer,
     the load injection or the history: every temporary is a column of the
     caller's ``work``, and the observables are integrated in flight with each
-    interval closed under the weights of the sample that opened it.
+    interval closed under the weights of the sample that opened it. ``state``
+    holds the design's state on entry and on return.
 
     The driver scalars are read out in double whatever the batch is packed in:
     they set the clock, and a float32 time base would not resolve a step.
@@ -351,31 +375,33 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
     w_re, w_im, out_re, out_im, lead = work[6], work[7], work[8], work[9], work[10]
     step, gain, tau = float(drive[STEP, d]), float(drive[GAIN, d]), float(drive[TAU, d])
     delay, dead = float(drive[DELAY, d]), float(drive[DEAD, d])
-    bus, period = float(drive[BUS, d]), float(drive[PERIOD, d])
-    on_time, rise = float(drive[ON_TIME, d]), float(drive[RISE, d])
+    bus, rise = float(drive[BUS, d]), float(drive[RISE, d])
     initial, final = float(drive[INITIAL, d]), float(drive[FINAL, d])
-    gated, ramped = drive[GATED, d] != 0.0, drive[RAMPED, d] != 0.0
+    ramped, limited = drive[RAMPED, d] != 0.0, drive[LIMITED, d] != 0.0
+    threshold, blanking = float(drive[THRESHOLD, d]), float(drive[BLANKING, d])
+    burden, hold = float(drive[BURDEN, d]), float(drive[HOLD, d])
+    bleed, ratio = float(drive[BLEED, d]), float(drive[RATIO, d])
+    leak, knee = float(drive[SATURATION, d]), float(drive[KNEE, d])
+    loop = float(drive[LOOP, d])
     for i in range(size):
-        x[i, d] = 0.0
-    gate, count, t0, g0, t1, g1 = 1, 0, math.inf, 0, math.inf, 0
-    enabled, burst_start, edge = True, 0.0, 0
+        x[i, d] = state[i, d]
+    enabled, tripped, burst_start, edge = opens[0, d] != 0, False, 0.0, 1
+    gate, count, t0, g0, t1, g1 = int(enabled), 0, math.inf, 0, math.inf, 0
+    sense, peak_sense, trip = 0.0, 0.0, math.nan
     sign_i, sign_fb, t = 0.0, 0.0, 0.0
     peak_i, peak_v, drawn, lost, taken = 0.0, 0.0, 0.0, 0.0, 0
     sampled = False
     left, drop_l, swing_l, switch_l = 0.0, 0.0, 0.0, 0
     while True:
         gate, count, t0, g0, t1, g1 = _fire(t, gate, count, t0, g0, t1, g1)
-        due = math.inf
-        if gated:
-            due = _edge_time(edge, period, on_time, duration)
-            while due <= t:
-                count = 0
-                enabled = edge % 2 == 1
-                gate = 1 if enabled else 0
-                if enabled:
-                    burst_start = t
-                edge += 1
-                due = _edge_time(edge, period, on_time, duration)
+        while edge < edges.shape[0] and edges[edge, d] <= t:
+            count, tripped = 0, False
+            enabled = opens[edge, d] != 0
+            gate = int(enabled)
+            if enabled:
+                burst_start = t
+            edge += 1
+        due = edges[edge, d] if edge < edges.shape[0] else math.inf
         supply = _supply(t, burst_start, bus, initial, final, rise, ramped)
         u[0, d], u[1, d], u[2, d] = 0.0, 0.0, supply
         if sign_i == 0.0:
@@ -468,7 +494,10 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
             )
             if hit_fb < fmin(span, hit_i):
                 sign_fb = -sign_fb
-                if enabled:
+                if enabled and tripped and sign_fb < 0.0:
+                    enabled = False
+                    count, t0, g0 = 1, t + hit_fb + delay, 0
+                elif enabled:
                     count, t0, g0, t1, g1 = _queue(
                         t + hit_fb, sign_fb, gate, count, t0, g0, t1, g1, delay, dead
                     )
@@ -492,6 +521,18 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
             )
             restore(basis_re[switch], basis_im[switch], out_re, out_im, x, size, d)
         t += first
+        if limited:
+            args = burden, hold, bleed, ratio, leak, knee, loop
+            middle = sense + 0.5 * first * _sense_rate(sense, current, *args)
+            mean = 0.5 * (current + x[0, d])
+            sense += first * _sense_rate(middle, mean, *args)
+            peak_sense = fmax(peak_sense, sense)
+            if sense >= threshold and math.isnan(trip):
+                trip = t
+            if sense >= threshold and enabled:
+                tripped = True
+                if t - burst_start < blanking:
+                    count, enabled, gate = 0, False, 0
         if first == hit_i:
             sign_i = 0.0
             x[0, d] = 0.0
@@ -502,19 +543,21 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
             sign_fb = 0.0 if value == 0.0 else math.copysign(1.0, value)
     totals[0, d], totals[1, d] = peak_i, peak_v
     totals[2, d], totals[3, d] = drawn, lost
+    totals[4, d], totals[5, d] = peak_sense, trip
     steps[d] = taken
     for i in range(size):
         state[i, d] = x[i, d]
 
 
-_STEP = Kernel(_step_design, wide=("duration", "totals", "state"))
+_STEP = Kernel(_step_design, wide=("edges", "duration", "totals", "state"))
 
 
-def run(packed, duration):
+def run(packed, duration, x0=None):
     """Step every design of ``packed`` for ``duration`` seconds, on the active backend.
 
-    The scratch is allocated once for the batch and indexed by design, so the
-    kernel itself allocates nothing.
+    ``x0`` is the state each design starts from, as :attr:`Batched.state` holds it, so
+    a run can follow on from another. The scratch is allocated once for the batch and
+    indexed by design, so the kernel itself allocates nothing.
     """
     designs = packed.designs
     constants = (
@@ -534,6 +577,7 @@ def run(packed, duration):
         packed.drive,
         POLARITY.astype(packed.dtype),
         packed.series,
+        *_schedule(packed.drivers, duration),
         packed.size,
         packed.loops,
         packed.inputs,
@@ -544,7 +588,11 @@ def run(packed, duration):
     xp = ctx.xp
     work = xp.zeros((_WORK, packed.size, designs), packed.dtype)
     inputs = xp.zeros((packed.inputs, designs), packed.dtype)
-    totals, state = xp.zeros((4, designs)), xp.zeros((packed.size, designs))
+    totals = xp.zeros((6, designs))
+    start = np.zeros((packed.size, designs))
+    if x0 is not None:
+        start[:] = x0
+    state = ctx.asarray(start, np.float64)
     steps = xp.zeros(designs, np.int64)
     resident = [
         ctx.asarray(a, a.dtype) if isinstance(a, np.ndarray) else a for a in constants
@@ -556,6 +604,8 @@ def run(packed, duration):
         peak_voltage=totals[1],
         input_energy=totals[2],
         dissipation=totals[3],
+        peak_sense=totals[4],
+        trip=totals[5],
         steps=steps,
         state=state,
     )

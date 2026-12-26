@@ -19,10 +19,10 @@ dependencies = [
 
 [project.optional-dependencies]
 cuda = ["cupy-cuda12x>=14.2.0"]
-io = ["xarray>=2026.12.0", "pandas>=3.1.2", "pyarrow>=26.0.1"]
+io = ["xarray>=2026.12.0", "pandas>=3.1.2", "pyarrow>=27.0.0"]
 viz = ["matplotlib>=3.11.2"]
 dev = [
-    "xarray>=2026.12.0", "pandas>=3.1.2", "pyarrow>=26.0.1", "matplotlib>=3.11.2",
+    "xarray>=2026.12.0", "pandas>=3.1.2", "pyarrow>=27.0.0", "matplotlib>=3.11.2",
     "pytest>=9.2.0", "pytest-xdist>=3.9.0", "pytest-cov>=7.1.0", "tqdm>=4.70.2",
     "black>=26.12.0", "pylint>=4.2.0",
 ]

@@ -65,3 +65,24 @@ def test_the_limiter_stops_the_climb_within_a_cycle_of_its_current(study, kit):
     reached = np.argmax(peaks > 0.95 * 680.0)
     assert reached > 0
     assert reached <= np.argmax(peaks) <= reached + 2
+
+
+def test_a_change_of_tank_impedance_keeps_the_running_tap_in_tune(study):
+    """Only the tap the leads were set at stays put; the others give the change away."""
+    before, after = study["taps"]("impedance", 1.0), study["taps"]("impedance", 1.5)
+    held, moved = ("tap, kHz", "5.41"), ("tap, kHz", "5.0")
+    assert after[held] == pytest.approx(before[held], rel=1e-6)
+    assert after[moved] < 0.99 * before[moved]
+
+
+def test_late_switching_drags_the_scope_frequency_down(study):
+    """The published one leaves no room for the lateness the 57 V current would need."""
+    key = ("scope", "khz")
+    assert study["traced"]("late switching", 0.0)[key] == pytest.approx(70.8, rel=0.01)
+    assert study["traced"]("late switching", 2.0e-6)[key] < 0.95 * 70.8
+
+
+def test_a_low_reading_scales_the_current_and_not_the_coil(study):
+    assert study["low"]("reading", 0.5) == pytest.approx(
+        0.5 * study["low"]("drive", 1.0)
+    )

@@ -22,6 +22,9 @@ the lead inductance and the loop resistance, and nothing is set from the high-po
   after the same 3.5 cycles.
 - **At high power the primary current is too high.** The model reaches the 680 A limit at
   67 us. The coil did so only now and then, at about 110 us.
+- **No single change to the primary circuit explains all of it.** The best fit is that the
+  published currents read about 24 % low. That is an inference, and the published mains power
+  counts against it.
 - **Arc length** is 2.0 to 2.3 m without the limiter, against 1.8 to over 2.1 m published. With
   it the early trips cut the model's arc to 1.5 to 1.7 m.
 
@@ -100,7 +103,7 @@ but at 78 A.
 | 0.25 ohm loop | | 67 |
 | 0.4 ohm loop | | 60 |
 
-Neither is a good explanation. The photograph shows the primary level with the end of the
+Neither is a good explanation, and [no other single change](#one-cause-for-both) is either. The photograph shows the primary level with the end of the
 winding to about 1 cm, and the trace excludes 0.4 ohm. The difference is left open. How the
 59 A was measured, and its accuracy, are not published.
 
@@ -131,9 +134,46 @@ together: 9.8 pF/m with 20 kohm, matched to a slower kind of burst, first reache
 ([spark_load.md](spark_load.md)) reaches 680 A at 58 to 60 us, as no spark does. The excess
 current is not explained, and the spark is an unlikely cause.
 
+## One cause for both?
+
+`python examples/drsstc3.py primary` changes one input at a time by the amount that brings the
+57 V test to 59 A, then compares the coil with everything else published. Nothing is fitted to
+the other rows. The high-power runs have no limiter and are the sixth of a train of bursts, so
+the arc and the bus have settled.
+
+| | Published | As modelled | Drive x 0.77 | Switching 2.2 us late | 0.42 ohm loop | Tank impedance x 1.6 | Primary 4.2 cm up | Currents read x 0.76 |
+|---|---|---|---|---|---|---|---|---|
+| Trace misfit, % of peak | | 2 | 2 | 22 | 23 | 3 | 2 | 2 |
+| Scope frequency, turn 5.5, kHz | 70.8 | 70.7 | 70.7 | 64.4 | 70.7 | 71.1 | 70.7 | 70.7 |
+| Turn 5, kHz | 78.9 | 76.6 | 76.6 | 76.6 | 76.6 | 74.7 | 76.6 | 76.6 |
+| Turn 5.92, kHz | 64.0 | 66.2 | 66.2 | 66.2 | 66.2 | 68.1 | 66.2 | 66.2 |
+| 150 V rms: 680 A at, us | about 110 | 81 | 89 | 73 | 97 | peaks at 677 A | 75 | peaks at 673 A |
+| 185 V rms, 70 us: peak, A | | 761 | 618 | 803 | 604 | 639 | 725 | 575 |
+| 625 V bus, 70 us: peak, A | limit 842 | 1055 | 860 | 996 | 834 | 790 | 959 | 798 |
+| 200 V rms, 70 us, 225 Hz: power, W | about 2400 VA | 2382 | 1138 | 796 | 2118 | 1603 | 1426 | 2382 |
+
+- **Late switching and loop loss are ruled out** by the scope pictures.
+- **Tank impedance is unlikely.** It needs 236 nF where ten 3.75 uF capacitors in series make
+  375 nF, and it doubles the error in the spacing of the taps. The builder's own current
+  estimate also implies about 13 uH, which is what the model has.
+- **Primary height is unlikely.** It needs a coupling near 0.21 where the builder's calculation
+  gave 0.148, and the current still rises too early.
+- **A weaker drive** fits the pictures and the 625 V run, but passes 680 A at 89 us. The loss
+  is the same share at 57 V and 425 V, so it is not a fixed drop in the switches. No cause for
+  it is known.
+- **Currents that read low** fit the timing best. The reading climbs to 648 A at 108 us and
+  peaks at 673 A at 123 us, within 1 % of a limit the coil tripped now and then at 110 us and
+  always at 135 us. The limiter and the 57 V reading would have to share the error. Both could
+  come from a current transformer and its burden, but how the 59 A was read is not published.
+  Against it, 2382 W from 2400 VA needs a power factor near one, which a rectifier into
+  capacitors does not have, and the arcs come out longer than published at 150 V.
+
 ## What would settle it
 
-The primary current with the secondary in place, at a known scale; the current into the arc
+The current transformers' burden, or one burst read by them and by a second probe, would
+test the likeliest explanation directly. Beyond that:
+
+the primary current with the secondary in place, at a known scale; the current into the arc
 and the top voltage during a burst; the tank's measured
 capacitance; the coupling, from the split between the two resonances; and whether the
 published trace was taken without the secondary.

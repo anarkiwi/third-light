@@ -34,7 +34,7 @@ IN_PHASE = 0.5 * math.sqrt(math.pi)  # fundamental of the cloud's loop, first or
 LOSS = 2.0 / math.pi
 # Field of a steady channel in V/m by current in A: glow columns, then an arc's law.
 STEADY = np.log([[2.0e-3, 0.5, 1.0, 10.0], [3.0e5, 3.0e4, 1.24e4, 1.79e3]])
-KEEP = 0.5  # share of the last iterate kept
+SETTLE = 300  # iterations before the share of a new iterate taken starts to fall
 STEP = 0.05  # segment length, m
 CORE = 1.0e-3  # core radius, m
 HOT = 1.0  # action past which heating no longer limits a core, A2 s
@@ -111,7 +111,7 @@ class Spark:  # pylint: disable=too-many-instance-attributes
         steady = np.exp(np.interp(np.log(rms), *STEADY)) / rms
         return np.minimum(self.physics.streamer / peak, np.maximum(heated, steady))
 
-    def solve(self, volts, omega, action, guess, tol=1e-3, limit=400):
+    def solve(self, volts, omega, action, guess, tol=1e-3, limit=1000):
         """Charges, currents and potentials of as many segments as ``action`` holds.
 
         ``guess`` is the cloud radii and core resistances, iterated in place to
@@ -120,7 +120,7 @@ class Spark:  # pylint: disable=too-many-instance-attributes
         n = slice(0, len(action))
         length, carried = self.length[n], self.carried[n, n]
         radius, ohms = guess[0][n], guess[1][n]
-        for _ in range(limit):
+        for count in range(limit):
             p = softened(self.start[n], self.end[n], radius) + self.mirror[n, n]
             p = p + np.diag((IN_PHASE + 1j * LOSS) / (LINE * length))
             p += 1j * omega * (carried.T * ohms * length) @ carried
@@ -131,8 +131,9 @@ class Spark:  # pylint: disable=too-many-instance-attributes
             core = self.core(current, action)
             error = np.abs(np.log([cloud / radius, core / ohms])).max()
             drop = carried.T @ (ohms * length * current)
-            radius[:] = radius**KEEP * cloud ** (1.0 - KEEP)
-            ohms[:] = ohms**KEEP * core ** (1.0 - KEEP)
+            taken = 0.5 / (1.0 + max(count - SETTLE, 0) / 40.0)
+            radius[:] *= (cloud / radius) ** taken
+            ohms[:] *= (core / ohms) ** taken
             if error < tol:
                 break
         return q, current, volts - drop, error
@@ -183,11 +184,13 @@ def straight(root, direction, length, step=STEP, radius=CORE):
     return Tree(nodes, np.arange(-1, count), radius)
 
 
-def branched(rings, root, target, eta=6.0, seed=0):
+def branched(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    rings, root, target, eta=6.0, seed=0, step=STEP, direction=(1.0, 0.0, 0.0)
+):
     """A tree of the breakdown model, growing outwards until it reaches ``target``."""
-    growth = Growth(step=STEP, radius=CORE, eta=eta)
+    growth = Growth(step=step, radius=CORE, eta=eta)
     rng = np.random.default_rng(seed)
-    tree = grow(rings, root, (1.0, 0.0, 0.0), growth, 400, rng)
+    tree = grow(rings, root, direction, growth, 400, rng)
     reach = np.linalg.norm(tree.nodes - tree.nodes[0], axis=1)
     if reach.max() < target:
         raise ValueError(f"the tree reached {reach.max():.2f} m of {target} m")

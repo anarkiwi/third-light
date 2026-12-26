@@ -204,11 +204,11 @@ def test_a_sagging_bus_carries_its_charge_between_bursts():
     """The settled cycle ends its gap at the voltage it began the burst with."""
     machine = small(bus={"capacitance": 2e-7, "resistance": 100.0})
     model = streamer(machine, cooling=2e-6)
-    gap = machine.driver.interrupter.period - calibration.span(machine)
-    bus = None
+    bus = calibration.charged(machine).bus
     for _ in range(30):
         result = calibration.burst(machine, model, bus=bus)
-        bus = calibration.recharge(machine, result, gap)
+        ended = result.channel_state, result.bus_voltage[-1]
+        bus = calibration.rest(machine, model, *ended).bus
     assert bus == pytest.approx(result.bus_voltage[0], rel=1e-6)
     assert bus < machine.driver.bus
     power, _ = calibration.operating_point(machine, model, cycles=30)

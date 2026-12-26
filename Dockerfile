@@ -32,7 +32,7 @@ CMD ["pytest", "tests/test_spice.py"]
 FROM deps AS lint
 COPY . /src
 RUN pip install --no-cache-dir --no-deps -e .
-CMD ["sh", "-c", "black --check --diff . && pylint thirdlight && pylint --disable=missing-function-docstring tests"]
+CMD ["sh", "-c", "black --check --diff . && pylint thirdlight && pylint --disable=missing-function-docstring tests examples/*.py"]
 
 # CUDA layer, exercised by a self-hosted runner or manual dispatch.
 FROM nvidia/cuda:12.6.3-runtime-ubuntu24.04 AS cuda

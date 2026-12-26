@@ -3,7 +3,6 @@
 Run ``python examples/drsstc3.py [cold|ring|power|primary ...]``; no argument runs all.
 """
 
-import argparse
 import copy
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -11,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
+from studies import burst, chosen
 from tqdm import tqdm
 
 from thirdlight import io
@@ -69,13 +69,6 @@ def vary(turns=None, lift=0.0, isolated=False, limit=None, tank=None, **values):
         return machine
     driver["limiter"]["threshold"] = float(machine.driver.limiter.held(limit))
     return Machine.from_dict(spec)
-
-
-def burst(machine, duration, arc=False):
-    """One burst from a charged bus."""
-    x0 = np.zeros(machine.network.size)
-    x0[-1] = machine.driver.bus
-    return machine.run(duration, x0=x0, streamer=machine.streamer() if arc else None)
 
 
 def half_cycles(result):
@@ -188,18 +181,6 @@ def low(name, amount):
     return scale * half_cycles(burst(machine, 8e-5))[1].max()
 
 
-def settled(machine, cycles=6):
-    """The last of a few bursts, each starting from what the one before it left."""
-    streamer, gate = machine.streamer(), machine.driver.interrupter
-    length, bus = 0.0, None
-    for _ in range(cycles):
-        result = calibration.burst(machine, streamer, length, bus=bus)
-        gap = gate.period - calibration.span(machine)
-        length = streamer.advance(result.length[-1], 0.0, 0.0, gap)
-        bus = calibration.recharge(machine, result, gap)
-    return result
-
-
 def high(name, amount):
     """What each high-power run would read once it repeats, its limiter off."""
     row = {}
@@ -207,7 +188,7 @@ def high(name, amount):
         machine, scale = change(
             name, amount, turns, bus=bus, on_time=on, frequency=rate
         )
-        result = settled(machine)
+        result = calibration.settle(machine, machine.streamer(), cycles=6, rtol=0.0)
         reading = scale * np.abs(result.primary_current)
         over = reading > limit
         row[run, "peak_a"] = reading.max()
@@ -220,7 +201,10 @@ def high(name, amount):
 def drawn(name, amount):
     """Average bus power of the run whose mains current was published, W."""
     machine, _ = change(name, amount, 5.41, bus=566.0, on_time=70e-6, frequency=225.0)
-    return settled(machine).input_energy * 225.0
+    return (
+        calibration.settle(machine, machine.streamer(), cycles=6, rtol=0.0).input_energy
+        * 225.0
+    )
 
 
 def traced(name, amount):
@@ -274,13 +258,7 @@ STUDIES = {"cold": cold, "ring": ring, "power": power, "primary": primary}
 
 def main():
     """Print the requested studies."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", nargs="*", help=f"any of {', '.join(STUDIES)}")
-    args = parser.parse_args()
-    unknown = set(args.study) - set(STUDIES)
-    if unknown:
-        parser.error(f"unknown study {', '.join(sorted(unknown))}")
-    for name in args.study or STUDIES:
+    for name in chosen(__doc__, STUDIES).study:
         STUDIES[name]()
 
 

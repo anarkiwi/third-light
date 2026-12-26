@@ -87,3 +87,19 @@ def test_every_varied_input_is_one_the_kit_file_states(study, kit):
     ):
         low, high, _ = study["SPREAD"][name]
         assert low < value < high
+
+
+def test_the_delay_that_clears_lies_above_every_trip(study):
+    """A trip above a quiet delay counts, and so does never clearing."""
+    trips = {1.0: [1, 0, 1, 0], 2.0: [1, 1, 1, 1]}
+    table = pd.DataFrame(
+        [
+            {"tank.resistance": 0.1, "tank.wiring": wiring, "driver.delay": delay}
+            | {"trip_us": 5.0 if tripped else np.nan}
+            for wiring, row in trips.items()
+            for delay, tripped in zip((10.0, 20.0, 30.0, 40.0), row)
+        ]
+    )
+    quiet = study["clears"](table)
+    assert quiet.loc[0.1, 1.0] == 40.0
+    assert np.isnan(quiet.loc[0.1, 2.0])

@@ -1,7 +1,8 @@
 """Regenerate the tables of docs/microbrute.md from examples/microbrute.yaml.
 
 Run ``python examples/microbrute.py [study ...]``; no argument runs every study.
-``spread`` varies every assumed input together, the others one or two at a time.
+``spread`` varies every assumed input together and ``match`` looks for the ones that
+meet the noted mains current at the working limit. The others vary one or two at a time.
 """
 
 import argparse
@@ -27,6 +28,8 @@ FORMAT = "{:.4g}".format
 
 TURNS = "primary.turns"
 WIRING = "tank.wiring"
+LOOP = "tank.resistance"
+DELAY = "driver.delay"
 LIMIT = "driver.limiter.threshold"
 WIDTH = "driver.interrupter.on_time"
 RATE = "driver.interrupter.frequency"
@@ -44,10 +47,10 @@ STUDIES = {
     },
     "loop": {
         WIRING: [0.0, 2.5e-7, 5e-7, 7.5e-7, 1e-6],
-        "tank.resistance": [0.05, 0.15, 0.3],
+        LOOP: [0.05, 0.15, 0.3],
     },
     "delay": {
-        "driver.delay": np.array([0.1, 0.2, 0.27, 0.3, 0.4, 0.5]) * 1e-6,
+        DELAY: np.array([0.1, 0.2, 0.27, 0.3, 0.4, 0.5]) * 1e-6,
         WIRING: [2.5e-7, 5e-7],
         LIMIT: [2.0, OPEN],
     },
@@ -57,8 +60,8 @@ STUDIES = {
 
 SPREAD = {  # low, high and whether the range is spanned in logarithm
     WIRING: (0.1e-6, 1.0e-6, False),
-    "tank.resistance": (0.05, 0.3, True),
-    "driver.delay": (0.1e-6, 0.5e-6, False),
+    LOOP: (0.05, 0.3, True),
+    DELAY: (0.1e-6, 0.5e-6, False),
     "bus.resistance": (1.0, 10.0, True),
     "secondary.turns": (880.0, 940.0, False),
     "breakout.radius": (0.2e-3, 2.0e-3, True),
@@ -69,6 +72,14 @@ CHANNEL = {
     "growth": (0.2, 0.8, True),
 }
 SAMPLES = 256
+NOTED = (172.0, 195.0, 216.0)  # bus power of the noted current over the line's range, W
+BUILDS = [  # delay, leads and loop resistance of builds that do not trip
+    (4.0e-7, 2.5e-7, 0.15),
+    (4.5e-7, 2.5e-7, 0.15),
+    (5.0e-7, 1.5e-7, 0.15),
+    (2.7e-7, 5.0e-7, 0.25),
+    (2.7e-7, 3.5e-7, 0.3),
+]
 
 
 def observe(machines, constants=None):
@@ -170,6 +181,50 @@ def report(spec, workers):
     return drawn, out
 
 
+def tabulate(spec, axes, workers):
+    """Every variant of ``axes`` as a table indexed by them."""
+    points, variants = zip(*batch.expand(copy.deepcopy(spec), axes))
+    return pd.concat([pd.DataFrame(points), observe(build(variants, workers))], axis=1)
+
+
+def clears(table):
+    """Shortest delay above every one that trips, by loop resistance and leads, s."""
+    steps = np.unique(table[DELAY])
+    last = table[table.trip_us.notna()].groupby([LOOP, WIRING])[DELAY].max()
+    after = np.searchsorted(steps, last) + 1
+    return pd.Series(np.r_[steps, np.nan][after], index=last.index).unstack()
+
+
+def match(spec, workers):
+    """Print the delay that stops the trips, and the pulse that draws the noted current."""
+    spec = copy.deepcopy(spec)
+    spec["driver"]["interrupter"].update(on_time=90e-6, frequency=150.0)
+    axes = {
+        LOOP: [0.1, 0.15, 0.25],
+        WIRING: [1e-7, 1.5e-7, 2.5e-7, 3.5e-7, 5e-7],
+        DELAY: np.round(np.arange(0.24e-6, 0.515e-6, 1e-8), 9),
+    }
+    quiet = clears(tabulate(spec, axes, workers)) * 1e9
+    print(f"\nshortest delay without a trip, ns\n{quiet.round().to_string()}")
+    rows = []
+    for delay, wiring, loop in BUILDS:
+        axes = {DELAY: [delay], WIRING: [wiring], LOOP: [loop]}
+        axes[WIDTH] = np.array([50, 70, 90, 110, 130, 155, 180]) * 1e-6
+        table = tabulate(spec, axes, workers)
+        low, _, high = np.interp(NOTED, table.power_w, table[WIDTH] * 1e6)
+        arc = np.interp(NOTED[1], table.power_w, table.arc_in)
+        rows.append((delay * 1e9, wiring * 1e6, loop, low, high, arc))
+    names = ["delay_ns", "leads_uh", "loop_ohm", "from_us", "to_us", "arc_in"]
+    pulses = pd.DataFrame(rows, columns=names)
+    print(f"\npulse for the noted current\n{pulses.to_string(float_format=FORMAT)}")
+    axes = {LOOP: [0.15, 0.25, 0.3], WIRING: [2.5e-7, 3.5e-7, 5e-7]}
+    table = tabulate(spec, axes, workers)
+    print(f"\nloop resistance\n{table.to_string(index=False, float_format=FORMAT)}")
+
+
+REPORTS = {"spread": report, "match": match}
+
+
 def study(name, spec, workers):
     """Every variant of one study as a table indexed by its axes."""
     points, variants = zip(*batch.expand(copy.deepcopy(spec), STUDIES[name]))
@@ -184,16 +239,18 @@ def study(name, spec, workers):
 def main():
     """Print the requested studies."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", nargs="*", help=f"any of {', '.join(STUDIES)}, spread")
+    parser.add_argument(
+        "study", nargs="*", help=f"any of {', '.join([*STUDIES, *REPORTS])}"
+    )
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args()
-    unknown = set(args.study) - {*STUDIES, "spread"}
+    unknown = set(args.study) - {*STUDIES, *REPORTS}
     if unknown:
         parser.error(f"unknown study {', '.join(sorted(unknown))}")
     spec = io.load(SPEC)
-    for name in args.study or [*STUDIES, "spread"]:
-        if name == "spread":
-            report(spec, args.workers)
+    for name in args.study or [*STUDIES, *REPORTS]:
+        if name in REPORTS:
+            REPORTS[name](spec, args.workers)
             continue
         table = study(name, spec, args.workers)
         print(f"\n{name}\n{table.to_string(index=False, float_format=FORMAT)}")

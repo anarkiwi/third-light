@@ -4,7 +4,7 @@ What load a spark puts on a coil, simulated from published air discharge constan
 compared with the measurements behind the default of [design.md](design.md) 3.4a.
 
 ```sh
-python examples/spark_load.py            # every table below
+python examples/spark_load.py            # the wires, breakout and load tables
 python examples/spark_load.py wires      # one of them: wires, breakout or coil
 python examples/spark_coil.py            # the spark on two simulated coils
 ```
@@ -25,7 +25,6 @@ measurements it is compared with.
   with 10 to 30 pF. The source does not give its voltage or frequency.
 - **A constant load is the wrong shape.** The load depends far more on voltage than on
   length, and rises by orders of magnitude over some tens of kilovolts.
-
 - **On the DRSSTC 3 it does not explain the excess primary current.** The current passes
   680 A at 58 to 60 us whatever the simulated spark, as it does with none, because the spark
   has hardly loaded the coil by then.
@@ -157,10 +156,8 @@ absorbing the primary's energy, which is why the longer spark on the microBrute 
 current. The published length needs what earlier bursts leave behind: from nothing the spark
 gets 0.7 m on the DRSSTC 3 in one burst.
 
-The current at the DRSSTC 3's limit is reached before the spark matters, and the excess at
-57 V in [drsstc3.md](drsstc3.md) has no spark at all. The cause is therefore in the primary
-circuit, its coupling or the published conditions. The builder's own estimate, given as an
-upper bound without losses, is 743 A at 70 us for this run.
+The DRSSTC 3 reaches its limit before the spark matters, and the excess at 57 V has no spark at
+all, so its cause is sought [in the primary circuit](drsstc3.md#one-cause-for-both).
 
 ## Limits
 

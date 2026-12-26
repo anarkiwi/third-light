@@ -5,7 +5,7 @@ Loneoceans Laboratories [1]. The design is [examples/drsstc3.yaml](../examples/d
 
 ```sh
 python examples/drsstc3.py          # every table below
-python examples/drsstc3.py ring     # one of them: cold, ring or power
+python examples/drsstc3.py ring     # one of them: cold, ring, power or primary
 ```
 
 regenerates the numbers. The builder published measurements at each stage of the build,
@@ -89,23 +89,9 @@ The trace's vertical scale is not published, so just its shape is compared:
 
 ## The 57 V test
 
-The builder measured 59 A peak after about 3.5 cycles at 57 V. The model with its
-secondary in place peaks after 3.5 cycles too, which is where the energy has crossed over,
-but at 78 A.
-
-| Change | Coupling | Peak, A |
-|---|---|---|
-| None | 0.157 | 78 |
-| Primary 1.5 cm higher on the winding | 0.177 | 69 |
-| Primary 3 cm higher | 0.197 | 63 |
-| Primary 4.5 cm higher | 0.214 | 58 |
-| 0.15 ohm loop | | 73 |
-| 0.25 ohm loop | | 67 |
-| 0.4 ohm loop | | 60 |
-
-Neither is a good explanation, and [no other single change](#one-cause-for-both) is either. The photograph shows the primary level with the end of the
-winding to about 1 cm, and the trace excludes 0.4 ohm. The difference is left open. How the
-59 A was measured, and its accuracy, are not published.
+The builder measured 59 A peak after about 3.5 cycles at 57 V. The model with its secondary in
+place peaks after 3.5 cycles too, which is where the energy has crossed over, but at 78 A.
+How the 59 A was measured, and its accuracy, are not published.
 
 ## High power
 
@@ -126,13 +112,11 @@ model makes 1.69 m. The published 2250 VA was read at a
 pulse rate given only as below 300 Hz, and a rectifier's volt-amperes exceed its watts, so
 it is a loose check on power.
 
-The arc's load is uncertain and matters here. These runs use the default of
-[design.md](design.md) 3.4a, 50 kohm in series with 4.9 pF/m. Published loads run from 3.3
-to 34 pF/m, and none tried brings the current, the arc and the trip time into line
-together: 9.8 pF/m with 20 kohm, matched to a slower kind of burst, first reaches 680 A at
-113 us, but then climbs to 1240 A. A spark simulated from air discharge constants
-([spark_load.md](spark_load.md)) reaches 680 A at 58 to 60 us, as no spark does. The excess
-current is not explained, and the spark is an unlikely cause.
+These runs use the default arc load of [design.md](design.md) 3.4a, 50 kohm in series with
+4.9 pF/m. Published loads run from 3.3 to 34 pF/m, and none tried brings the current, the arc and
+the trip time into line together. A spark simulated from air discharge constants reaches 680 A no
+later than no spark does, [spark_load.md](spark_load.md#on-two-coils), so the arc is an unlikely
+cause.
 
 ## One cause for both?
 
@@ -152,31 +136,29 @@ the arc and the bus have settled.
 | 625 V bus, 70 us: peak, A | limit 842 | 1055 | 860 | 996 | 834 | 790 | 959 | 798 |
 | 200 V rms, 70 us, 225 Hz: power, W | about 2400 VA | 2382 | 1138 | 796 | 2118 | 1603 | 1426 | 2382 |
 
-- **Late switching and loop loss are ruled out** by the scope pictures.
-- **Tank impedance is unlikely.** It needs 236 nF where ten 3.75 uF capacitors in series make
-  375 nF, and it doubles the error in the spacing of the taps. The builder's own current
-  estimate also implies about 13 uH, which is what the model has.
-- **Primary height is unlikely.** It needs a coupling near 0.21 where the builder's calculation
-  gave 0.148, and the current still rises too early.
-- **A weaker drive** fits the pictures and the 625 V run, but passes 680 A at 89 us. The loss
-  is the same share at 57 V and 425 V, so it is not a fixed drop in the switches. No cause for
-  it is known.
-- **Currents that read low** fit the timing best. The reading climbs to 648 A at 108 us and
-  peaks at 673 A at 123 us, within 1 % of a limit the coil tripped now and then at 110 us and
-  always at 135 us. The limiter and the 57 V reading would have to share the error. Both could
-  come from a current transformer and its burden, but how the 59 A was read is not published.
-  Against it, 2382 W from 2400 VA needs a power factor near one, which a rectifier into
-  capacitors does not have, and the arcs come out longer than published at 150 V.
+| Explanation | Verdict | Reason |
+|---|---|---|
+| Late switching | ruled out | the scope pictures show another frequency and shape |
+| More loop loss | ruled out | the scope trace shows another shape |
+| Tank impedance | unlikely | needs 236 nF where the ten capacitors make 375 nF, doubles the error in the spacing of the taps, and the builder's own current estimate implies the model's 13 uH |
+| Primary height | unlikely | needs a coupling near 0.21 where the builder calculated 0.148, the photograph shows the primary level with the winding's end to about 1 cm, and the current still rises too early |
+| Weaker drive | possible | fits the pictures and the 625 V run but passes 680 A at 89 us; the same share is lost at 57 V and 425 V, so it is no fixed drop in the switches, and no cause is known |
+| Currents that read low | fits the timing best | see below |
+
+If the published currents read low, the 150 V run reads 648 A at 108 us and peaks at 673 A at
+123 us, within 1 % of a limit the coil tripped now and then at 110 us and always at 135 us. The
+limiter and the 57 V reading would have to share the error, as they would from a current
+transformer and its burden. Against it, 2382 W from 2400 VA needs a power factor near one, which
+a rectifier into capacitors does not have, and the arc at 150 V comes out longer than published.
+Each change was tried alone, so several smaller errors together are possible too.
 
 ## What would settle it
 
-The current transformers' burden, or one burst read by them and by a second probe, would
-test the likeliest explanation directly. Beyond that:
-
-the primary current with the secondary in place, at a known scale; the current into the arc
-and the top voltage during a burst; the tank's measured
-capacitance; the coupling, from the split between the two resonances; and whether the
-published trace was taken without the secondary.
+The current transformers' burden, or one burst read by them and by a second probe, tests the
+likeliest explanation directly. After that: the primary current with the secondary in place, at a
+known scale; whether the published trace was taken without the secondary; the coupling, from the
+split between the two resonances; the tank's measured capacitance; and the current into the arc
+with the top voltage during a burst.
 
 ## Sources
 

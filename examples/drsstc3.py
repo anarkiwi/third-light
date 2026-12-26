@@ -119,7 +119,7 @@ def misfit(resistance, tank=None, delay=0.0):
 
 
 def ring():
-    """The low-voltage tests: loop loss, the trace's shape and the 57 V peak."""
+    """The scope trace: the loop's loss and the shape of the current."""
     losses = {r: misfit(r) for r in (0.03, 0.05, 0.06, 0.07, 0.08, 0.1, 0.15)}
     print(f"\ntrace misfit by loop ohms\n{pd.Series(losses).round(3).to_string()}")
     for isolated in (True, False):
@@ -127,19 +127,6 @@ def ring():
         peaks = half_cycles(burst(machine, 2.0e-4))[1]
         name = "isolated" if isolated else "with secondary"
         print(f"{name}, peaks at 50 V, A: {' '.join(f'{p:.0f}' for p in peaks)}")
-    rows = {}
-    for lift in (0.0, 0.015, 0.03, 0.045):
-        machine = vary(5.0, lift=lift, bus=57.0, on_time=3.5 * CYCLE)
-        modes = resonance(machine.design, modes=1)
-        rows[f"primary {lift * 100:g} cm up"] = {
-            "coupling": np.ravel(coupling(machine.design, modes))[0],
-            "peak_a": half_cycles(burst(machine, 8e-5))[1].max(),
-        }
-    for loss in (0.15, 0.25, 0.4):
-        machine = vary(5.0, resistance=loss, bus=57.0, on_time=3.5 * CYCLE)
-        peak = half_cycles(burst(machine, 8e-5))[1].max()
-        rows[f"{loss} ohm loop"] = {"peak_a": peak}
-    print(f"\n57 V, 3.5 cycles\n{pd.DataFrame(rows).T.round(3).to_string()}")
 
 
 def power():

@@ -153,8 +153,8 @@ discharge tree: filament electrostatics, dielectric-breakdown growth, the grown
 tree as a channel model on the solver and its three-dimensional plot (roadmap
 phases 1 to 7). JavaTC import is dropped, not deferred: no public source
 documents its saved format, so a parser guessed at it could be validated against
-nothing. Open: the absolute fractal dimension of the grown tree (§3.4c) and the
-segment count a bang reaches at a fine growth step (§3.4d, §3.4e).
+nothing. Open items are
+listed in docs/design.md §7.1.
 
 ## Test
 
@@ -169,6 +169,7 @@ docker build --target lint -t tl-lint . && docker run --rm tl-lint
 
 - [docs/design.md](docs/design.md): physics models, numerical core, validation plan, references.
 - [docs/schema.md](docs/schema.md): YAML design schema.
+- [docs/findings.md](docs/findings.md): what the studies support, what they leave open and what would settle it.
 - [docs/microbrute.md](docs/microbrute.md): case study of a commercial DRSSTC kit from its published documents.
 - [docs/drsstc3.md](docs/drsstc3.md): case study of a 2 m spark DRSSTC against its builder's measurements.
 - [docs/spark_load.md](docs/spark_load.md): the electrical load of a spark, simulated and compared with measurements.

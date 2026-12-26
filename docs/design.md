@@ -1154,14 +1154,8 @@ black, pylint; the ngspice executable for circuit cross-checks.
 5c. One analysis on both steppers. The batched stepper carries the limiter, note
    schedules, the scalar channel, runs that follow on from one another and recorded
    histories, so the ledger, the operating point and the thermal cycle read either.
-   `simulate` stays as the reference the batch is tested against. Open, in order:
-   `batch.performance`, `batch.spark`, `calibration.sweep` and `calibration.fit` still
-   step one design at a time; `operating_point` and `operating_points` each hold their
-   own settling loop, where the thermal cycle shares one; the target is chosen by
-   whether a GPU is present and not by batch size, and a batch is not split to fit
-   memory; packing diagonalises on the host and dominates a short arc run; designs of
-   unlike shape are refused, not grouped. A tabulated top-node load and a batched grown
-   channel wait for a use.
+   `simulate` stays as the reference the batch is tested against. What is left is in
+   §7.1.
 6. DBM streamer geometry, acoustics and 3D visualisation. Done; §3.4b, §3.4c,
    §3.4d, §3.4e and §3.7. The channel is grown rather than prescribed, its load
    is the filament electrostatics of the tree and the electrode together rather
@@ -1178,17 +1172,32 @@ black, pylint; the ngspice executable for circuit cross-checks.
    guessed parser could be validated against nothing, where everything else here
    is checked against a published reference or a closed form. Parsing JavaTC's
    text report output, which is documented by example, would be defensible as a
-   source of benchmark fixtures alone; it is not built here. Two residuals stay
-   open: §3.4c's absolute fractal dimension, which needs clusters an order of
-   magnitude larger than a 60 s test and which §3.4e's exponent now rides on, and
-   the bang size of §3.4d, which §3.4e measures at 106 to 189 segments on the
-   example machine at a 5 cm growth step and 462 of a 512-segment buffer at 2 cm,
-   the circuit's own step count being what a finer channel costs.
+   source of benchmark fixtures alone; it is not built here.
 7. Two coils side by side. Done; §3.8. A pair is two single-coil solves and one
    potential coefficient rather than a new geometry, because at the separations
    a pair is built at neither tower perturbs the other's own axisymmetric
    problem, and the detune and the coupling it reduces to are what say whether
    the two towers lock and how far the antiphase pair reaches.
+
+### 7.1 Open
+
+Each item is listed here and nowhere else in this roadmap.
+
+- **One settling loop.** `operating_point` and `operating_points` each hold their own, where the
+  thermal cycle shares one.
+- **Sweeps on the batch.** `batch.performance`, `batch.spark`, `calibration.sweep` and
+  `calibration.fit` step one design at a time.
+- **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch
+  is not split to fit memory.
+- **Packing** diagonalises on the host and dominates a short arc run.
+- **Designs of unlike shape** are refused by the batch, not grouped.
+- **Grown channels.** The absolute fractal dimension, §3.4c, needs clusters an order of magnitude
+  larger than a 60 s test and §3.4e's exponent rides on it. A bang reaches 106 to 189 segments on
+  the example machine at a 5 cm growth step and 462 of a 512-segment buffer at 2 cm, §3.4e, the
+  circuit's own step count being what a finer channel costs. A batched one waits for a use.
+- **A spark whose load follows its voltage.** It is a study, [spark_load.md](spark_load.md), and
+  not a channel model: some half cycles do not settle and no measured burst has tested it.
+- **The coils' disagreements** with what was published are in [findings.md](findings.md).
 
 ## 8. Existing tools surveyed
 

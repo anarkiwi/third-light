@@ -127,8 +127,8 @@ rates, so one pulse width fits both, and the unlimited model puts it between 45 
 This is the main disagreement. The tuned model reaches 2.21 V on the sense
 capacitor in a 90 us pulse and so trips at the 2.0 V setting, about 28 us in. Either
 the model's primary current is too high, by roughly a tenth, or the noted
-currents were taken at a higher setting. The next section shows the assumed inputs
-are uncertain enough to account for it.
+currents were taken at a higher setting. The [spread](#spread-over-the-assumptions)
+shows the assumed inputs are uncertain enough to account for it.
 
 The junction stays below 91 C in every case, under the assumed heatsink.
 
@@ -197,14 +197,14 @@ So the mains currents and the 2.0 V setting can hold at once, with a gate path s
 typical. That is a consistent explanation and not a measurement: a higher limit setting
 would do as well.
 
-ngspice agrees at 0.2 and 0.4 us with both lead inductances. Its netlist is drawn from
-the component values, with the sense as a transformer and four 1N4148s, and it trips in
-the same three of the four cases, with the peak current and the arc within 0.5 %. At
-0.27 us the peak current is within 0.8 % with either lead inductance. The trip instant
-agrees within 0.2 % except at 0.2 us with 0.25 uH leads: the sense there grazes the limit
-and then holds through the half cycle, so a difference of 1 % in it moves the trip by
-0.65 us. That tests the circuit and the switching. The coil's inductances and resonances,
-the arc's load and its growth law go into both.
+## Check against ngspice
+
+A netlist drawn from the component values, with the sense as a transformer and four 1N4148s,
+trips in the same three of four cases at 0.2 and 0.4 us with both lead inductances. The peak
+current and the arc agree within 0.5 %, and the peak current at 0.27 us within 0.8 %. The trip
+instant agrees within 0.2 % except where the sense grazes the limit, at 0.2 us with 0.25 uH, where
+1 % in the sense moves the trip by 0.65 us. The coil's inductances and the arc's load and growth
+law go into both, so this tests the circuit and the switching alone.
 
 ## The gate path
 
@@ -251,7 +251,8 @@ and those add 0.06 to 0.2 us. The manual's advice to wind it tightly is about th
 
 ## The delay that matches
 
-The shortest delay from which the kit no longer trips at 2.0 V, in ns:
+`python examples/microbrute.py match` gives these. The shortest delay from which the kit no longer
+trips at 2.0 V in a 90 us pulse, in ns; at 180 us it is up to 30 ns longer:
 
 | Primary leads, uH | 0.10 | 0.15 | 0.25 | 0.35 | 0.50 |
 |---|---|---|---|---|---|

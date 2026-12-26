@@ -127,7 +127,9 @@ The arc's load is uncertain and matters here. These runs use the default of
 [design.md](design.md) 3.4a, 50 kohm in series with 4.9 pF/m. Published loads run from 3.3
 to 34 pF/m, and none tried brings the current, the arc and the trip time into line
 together: 9.8 pF/m with 20 kohm, matched to a slower kind of burst, first reaches 680 A at
-113 us, but then climbs to 1240 A. The excess current is not explained.
+113 us, but then climbs to 1240 A. A spark simulated from air discharge constants
+([spark_load.md](spark_load.md)) reaches 680 A at 58 to 60 us, as no spark does. The excess
+current is not explained, and the spark is an unlikely cause.
 
 ## What would settle it
 

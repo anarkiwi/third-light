@@ -32,6 +32,7 @@ include = ["thirdlight*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["examples"]
 addopts = "-n auto -q"
 markers = [
     "cuda: requires a CUDA device",
@@ -43,6 +44,7 @@ target-version = ["py312"]
 
 [tool.pylint.main]
 jobs = 0
+init-hook = "import sys; sys.path[:0] = ['.', 'examples']"
 
 [tool.pylint.format]
 max-line-length = 100

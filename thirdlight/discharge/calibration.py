@@ -6,6 +6,7 @@ gap to their fixed point gives the settled length a photograph measures.
 """
 
 from dataclasses import replace
+from typing import NamedTuple
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -65,11 +66,41 @@ def _supply(machine):
     return machine.driver.supply(machine.driver.interrupter.period)
 
 
-def recharge(machine, result, gap):
-    """Bus voltage the next burst starts from, or None on a stiff bus."""
-    if not machine.bus.reservoir:
-        return None
-    return machine.bus.recharged(result.bus_voltage[-1], _supply(machine), gap)
+class Start(NamedTuple):
+    """What a burst starts from: the channel, its length and the bus reservoir's voltage."""
+
+    state: object = 0.0
+    length: float = 0.0
+    bus: float | None = None
+
+
+def charged(machine):
+    """A cold channel on a fully charged bus, whose voltage is None if it is stiff."""
+    return Start(bus=_supply(machine) if machine.bus.reservoir else None)
+
+
+def rest(machine, streamer, held, volts, tail=5.0):
+    """What the next burst starts from, the gap after this one having passed.
+
+    ``held`` and ``volts`` are the channel state and the bus voltage a burst ended with.
+    The channel cools by one undriven step of its own model and the bus recharges.
+    """
+    gap = machine.driver.interrupter.period - span(machine, tail)
+    bus = None
+    if machine.bus.reservoir:
+        bus = machine.bus.recharged(volts, _supply(machine), gap)
+    if streamer is None:
+        return Start(bus=bus)
+    state = streamer.advance(held, 0.0, 0.0, gap)
+    return Start(state, streamer.extent(state), bus)
+
+
+def _settled(streamer, before, after, rtol):
+    """Whether a burst and its gap returned what the burst started from."""
+    floor = max(after.length, streamer.resolution)
+    if abs(after.length - before.length) > rtol * floor:
+        return False
+    return after.bus is None or abs(after.bus - before.bus) <= rtol * abs(before.bus)
 
 
 def span(machine, tail=5.0):
@@ -77,35 +108,30 @@ def span(machine, tail=5.0):
     return machine.driver.interrupter.on_time + tail / machine.frequency
 
 
-def operating_point(machine, streamer, cycles=8, rtol=1e-3, rng=None):
-    """Average input power and settled spark length of one interrupter cycle.
+def settle(machine, streamer, cycles=8, rtol=1e-3, rng=None):
+    """The burst of a settled interrupter cycle, or the last of ``cycles``.
 
     What carries over is the model's own state, a length for the scalar model and
-    the surviving tree for a grown one, cooled through the gap by one undriven
-    step of the model itself, and the charge of a bus reservoir.
+    the surviving tree for a grown one, and the charge of a bus reservoir.
     """
-    interrupter = machine.driver.interrupter
-    gap = interrupter.period - span(machine)
-    state, length, result, bus = 0.0, 0.0, None, None
+    start = charged(machine)
     for _ in range(cycles):
-        result = burst(machine, streamer, state, rng=rng, bus=bus)
-        state = streamer.advance(result.channel_state, 0.0, 0.0, gap)
-        seed = streamer.extent(state)
-        settled = abs(seed - length) <= rtol * max(seed, streamer.resolution)
-        length = seed
-        charged = recharge(machine, result, gap)
-        if charged is not None:
-            start = result.bus_voltage[0]
-            settled = settled and abs(charged - start) <= rtol * abs(start)
-            bus = charged
-        if settled:
+        result = burst(machine, streamer, start.state, rng=rng, bus=start.bus)
+        after = rest(machine, streamer, result.channel_state, result.bus_voltage[-1])
+        if _settled(streamer, start, after, rtol):
             break
-    return result.input_energy * interrupter.frequency, float(result.length.max())
+        start = after
+    return result
 
 
-def operating_points(
-    machines, streamers, cycles=8, rtol=1e-3, **packing
-):  # pylint: disable=too-many-locals
+def operating_point(machine, streamer, cycles=8, rtol=1e-3, rng=None):
+    """Average input power and settled spark length of one interrupter cycle."""
+    result = settle(machine, streamer, cycles, rtol, rng)
+    frequency = machine.driver.interrupter.frequency
+    return result.input_energy * frequency, float(result.length.max())
+
+
+def operating_points(machines, streamers, cycles=8, rtol=1e-3, **packing):
     """:func:`operating_point` of many designs at once, on the batched stepper.
 
     Returns the average input powers and settled spark lengths, and the first burst of
@@ -114,44 +140,24 @@ def operating_points(
     ``packing`` goes to :func:`~thirdlight.solver.batched.pack`.
     """
     packed = batched.pack(machines, streamers=streamers, **packing)
-    frequency = np.array([m.driver.interrupter.frequency for m in machines])
     spans = np.array([span(m) for m in machines])
-    gaps = 1.0 / frequency - spans
-    supplies = np.array([_supply(m) for m in machines])
-    floor = np.array([s.resolution for s in streamers])
-    x0 = np.zeros((machines[0].network.size, len(machines)))
-    reservoir = machines[0].bus.reservoir
-    if reservoir:
-        x0[-1] = supplies
-    seed, first = np.zeros(len(machines)), None
+    starts, live = [charged(m) for m in machines], list(range(len(machines)))
     energy, length = np.zeros(len(machines)), np.zeros(len(machines))
-    live = np.ones(len(machines), dtype=bool)
+    x0, first = np.zeros((machines[0].network.size, len(machines))), None
     for _ in range(cycles):
-        out = batched.run(packed, spans, x0, seed)
+        if machines[0].bus.reservoir:
+            x0[-1] = [start.bus for start in starts]
+        out = batched.run(packed, spans, x0, np.array([s.state for s in starts]))
         first = out if first is None else first
         energy[live], length[live] = out.input_energy[live], out.peak_length[live]
-        cooled = np.array(
-            [
-                s.advance(held, 0.0, 0.0, g)
-                for s, held, g in zip(streamers, out.length, gaps)
-            ]
-        )
-        settled = np.abs(cooled - seed) <= rtol * np.maximum(cooled, floor)
-        seed = np.where(live, cooled, seed)
-        if reservoir:
-            charged = np.array(
-                [
-                    m.bus.recharged(v, supply, gap)
-                    for m, v, supply, gap in zip(
-                        machines, out.state[len(x0) - 1], supplies, gaps
-                    )
-                ]
-            )
-            settled &= np.abs(charged - x0[-1]) <= rtol * np.abs(x0[-1])
-            x0[-1] = np.where(live, charged, x0[-1])
-        live &= ~settled
-        if not live.any():
+        for d in tuple(live):
+            before, volts = starts[d], out.state[len(x0) - 1, d]
+            starts[d] = rest(machines[d], streamers[d], out.length[d], volts)
+            if _settled(streamers[d], before, starts[d], rtol):
+                live.remove(d)
+        if not live:
             break
+    frequency = np.array([m.driver.interrupter.frequency for m in machines])
     return energy * frequency, length, first
 
 

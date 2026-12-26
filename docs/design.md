@@ -1183,8 +1183,6 @@ black, pylint; the ngspice executable for circuit cross-checks.
 
 Each item is listed here and nowhere else in this roadmap.
 
-- **One settling loop.** `operating_point` and `operating_points` each hold their own, where the
-  thermal cycle shares one.
 - **Sweeps on the batch.** `batch.performance`, `batch.spark`, `calibration.sweep` and
   `calibration.fit` step one design at a time.
 - **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch

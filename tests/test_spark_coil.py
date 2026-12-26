@@ -1,10 +1,8 @@
 """The simulated spark as a load on the studied coils; see docs/spark_load.md."""
 
-import sys
-from pathlib import Path
-
 import numpy as np
 import pytest
+import spark_coil
 
 from thirdlight import io
 from thirdlight.machine import Machine
@@ -12,13 +10,7 @@ from thirdlight.machine import Machine
 
 @pytest.fixture(name="study", scope="module")
 def script():
-    """The study module, imported from beside the scripts it shares."""
-    folder = str(Path("examples").resolve())
-    sys.path.insert(0, folder)
-    try:
-        import spark_coil  # pylint: disable=import-outside-toplevel,import-error
-    finally:
-        sys.path.remove(folder)
+    """The study module."""
     return spark_coil
 
 

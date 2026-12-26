@@ -11,12 +11,12 @@ Every radio cycle is a phasor problem on the top load's own rings; between cycle
 the cores heat and the tip advances.
 """
 
-import argparse
 import math
 from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
+from studies import chosen
 from tqdm import tqdm
 
 from thirdlight.discharge import Growth
@@ -310,12 +310,7 @@ STUDIES = {"wires": wires, "breakout": breakout, "coil": matched}
 
 def main():
     """Print the requested studies."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", nargs="*", help=f"any of {', '.join(STUDIES)}")
-    args = parser.parse_args()
-    if unknown := set(args.study) - set(STUDIES):
-        parser.error(f"unknown study {', '.join(sorted(unknown))}")
-    for name in args.study or STUDIES:
+    for name in chosen(__doc__, STUDIES).study:
         frame = STUDIES[name]()
         print(f"\n{name}\n{frame.to_string(index=False, float_format='{:.3g}'.format)}")
 

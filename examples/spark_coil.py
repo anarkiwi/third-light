@@ -8,7 +8,6 @@ ended. Its load is the series pair the circuit carries until the next, so it act
 half a cycle late; ``lead`` solves it for the amplitude the last two point to.
 """
 
-import argparse
 import math
 from dataclasses import dataclass, field
 
@@ -16,6 +15,7 @@ import drsstc3
 import numpy as np
 import pandas as pd
 from spark_load import HOT, Physics, Spark, branched, series
+from studies import burst, chosen
 from tqdm import tqdm
 
 from thirdlight import io
@@ -122,9 +122,7 @@ class CoupledSpark:
 
 def coupled(machine, duration, model):
     """One burst from a charged bus, and the spark's record of its half cycles."""
-    x0 = np.zeros(machine.network.size)
-    x0[-1] = machine.driver.bus
-    result = machine.run(duration, x0=x0, streamer=model)
+    result = burst(machine, duration, model)
     if model is None or not isinstance(model, CoupledSpark):
         return result, None
     names = ["volts", "amps", "ohm", "farad", "residual"]
@@ -209,12 +207,7 @@ STUDIES = {"drsstc3": large, "microbrute": small}
 
 def main():
     """Print the requested studies."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", nargs="*", help=f"any of {', '.join(STUDIES)}")
-    args = parser.parse_args()
-    if unknown := set(args.study) - set(STUDIES):
-        parser.error(f"unknown study {', '.join(sorted(unknown))}")
-    for name in args.study or STUDIES:
+    for name in chosen(__doc__, STUDIES).study:
         table = STUDIES[name]().to_string(index=False, float_format="{:.3g}".format)
         print(f"\n{name}\n{table}")
 

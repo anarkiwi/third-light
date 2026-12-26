@@ -403,16 +403,16 @@ def _settle(machine, streamer, count, passes, rtol, guess, rest, tail):
     interrupter = machine.driver.interrupter
     gap = interrupter.period - calibration.span(machine, tail)
     hot = None if guess is None else dict.fromkeys(FEEDBACK, float(guess))
-    length, bus, settled, pairs = 0.0, None, None, []
+    start, settled, pairs = calibration.charged(machine), None, []
     for _ in range(passes):
         tuned = machine if hot is None else _retuned(machine, hot["coil"])
-        result = yield tuned, length, bus
-        bus = calibration.recharge(machine, result, gap)
+        result = yield tuned, start.state, start.bus
+        start = calibration.rest(
+            machine, streamer, result.channel_state, result.bus_voltage[-1], tail
+        )
         junction = None if hot is None else hot["igbt"]
         spans, joules = energies(result, count, junction, interrupter.on_time)
         settled = steady(model, spans, joules, gap, rest)
-        if streamer is not None:
-            length = streamer.advance(result.channel_state, 0.0, 0.0, gap)
         after = {port: settled.burst[port] for port in FEEDBACK}
         if hot is not None:
             if _converged(hot, after, model.ambient, rtol):

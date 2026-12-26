@@ -5,7 +5,6 @@ Run ``python examples/microbrute.py [study ...]``; no argument runs every study.
 meet the noted mains current at the working limit. The others vary one or two at a time.
 """
 
-import argparse
 import copy
 from dataclasses import replace
 from pathlib import Path
@@ -15,6 +14,7 @@ import numba
 import numpy as np
 import pandas as pd
 from scipy.stats import qmc, rankdata
+from studies import chosen
 
 from thirdlight import batch, io
 from thirdlight.discharge import calibration
@@ -238,17 +238,9 @@ def study(name, spec, workers):
 
 def main():
     """Print the requested studies."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "study", nargs="*", help=f"any of {', '.join([*STUDIES, *REPORTS])}"
-    )
-    parser.add_argument("--workers", type=int, default=2)
-    args = parser.parse_args()
-    unknown = set(args.study) - {*STUDIES, *REPORTS}
-    if unknown:
-        parser.error(f"unknown study {', '.join(sorted(unknown))}")
+    args = chosen(__doc__, [*STUDIES, *REPORTS], workers=2)
     spec = io.load(SPEC)
-    for name in args.study or [*STUDIES, *REPORTS]:
+    for name in args.study:
         if name in REPORTS:
             REPORTS[name](spec, args.workers)
             continue

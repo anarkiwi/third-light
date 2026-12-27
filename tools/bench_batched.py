@@ -8,8 +8,8 @@ falls on all of them alike.
 
     python tools/bench_batched.py --python before/.venv/bin/python after/.venv/bin/python
 
-With two sides the last one is compared to the first, by the median of the
-per-round time ratios and its bootstrap confidence interval.
+Every session starts fresh workers. The last side is compared to the first by
+the ratio of each session, and differs when all sessions agree on its direction.
 """
 
 import argparse
@@ -20,7 +20,6 @@ import time
 from dataclasses import replace
 
 import numpy as np
-from scipy import stats
 from tqdm import tqdm
 
 from thirdlight.machine import Machine
@@ -56,48 +55,54 @@ def serve(spec, sizes, duration, requests, replies):
         print(time.perf_counter() - start, file=replies, flush=True)
 
 
-def summarise(times, confidence=0.95):
+def summarise(times):
     """Median, quartiles and minimum of each side, and the last side against the first.
 
-    ``times`` is (rounds, sides). The comparison is the median of the per-round
-    ratios with its bootstrap interval, and differs from noise when that interval
-    excludes one.
+    ``times`` is (sessions, rounds, sides). Where two processes of one build land
+    in memory and on the cores offsets a whole session, by more than its rounds
+    scatter, so each session gives one ratio, the median over its rounds, and the
+    sides differ only when the ratios of two or more sessions all fall on one
+    side of one.
     """
     times = np.asarray(times)
-    low, mid, high = np.percentile(times, (25, 50, 75), axis=0)
-    out = {"median": mid, "iqr": high - low, "min": times.min(axis=0)}
-    if times.shape[1] > 1:
-        ratios = times[:, -1] / times[:, 0]
-        interval = stats.bootstrap(
-            (ratios,), np.median, confidence_level=confidence, method="percentile"
-        ).confidence_interval
+    flat = times.reshape(-1, times.shape[-1])
+    low, mid, high = np.percentile(flat, (25, 50, 75), axis=0)
+    out = {"median": mid, "iqr": high - low, "min": flat.min(axis=0)}
+    if times.shape[-1] > 1:
+        ratios = np.median(times[..., -1] / times[..., 0], axis=1)
         out["ratio"] = float(np.median(ratios))
-        out["interval"] = float(interval.low), float(interval.high)
-        out["differs"] = not interval.low <= 1.0 <= interval.high
+        out["range"] = float(ratios.min()), float(ratios.max())
+        out["differs"] = len(ratios) > 1 and not ratios.min() <= 1.0 <= ratios.max()
     return out
 
 
-def measure(pythons, spec, sizes, duration, repeats, threads):
-    """Seconds per run as {size: (repeats, sides)}, the sides interleaved."""
+def measure(pythons, spec, sizes, duration, repeats, threads, session=0):
+    """One session's seconds per run as {size: (repeats, sides)}, the sides interleaved.
+
+    ``session`` rotates which side starts first, as each round alternates which runs first.
+    """
     env = {**os.environ, **dict.fromkeys(THREADS, str(threads))}
     command = [__file__, "--serve", "--spec", spec, "--duration", str(duration)]
     command += ["--sizes", *map(str, sizes)]
-    workers = [
-        subprocess.Popen(  # pylint: disable=consider-using-with
-            [python, *command],
+    started = {
+        side: subprocess.Popen(  # pylint: disable=consider-using-with
+            [pythons[side], *command],
             env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
         )
-        for python in pythons
-    ]
+        for side in np.roll(range(len(pythons)), session).tolist()
+    }
+    workers = [started[side] for side in range(len(pythons))]
     try:
-        for worker in tqdm(workers, desc="compile and warm up", unit="side"):
+        for worker in tqdm(
+            workers, desc="compile and warm up", unit="side", leave=False
+        ):
             if worker.stdout.readline().strip() != "ready":
                 raise RuntimeError(f"{worker.args[0]} did not start")
         times = {n: np.empty((repeats, len(workers))) for n in sizes}
-        with tqdm(total=len(sizes) * repeats, unit="round") as progress:
+        with tqdm(total=len(sizes) * repeats, unit="round", leave=False) as progress:
             for n in sizes:
                 progress.set_description(f"{n} designs")
                 for r in range(repeats):
@@ -126,11 +131,12 @@ def report(times, labels):
                 f"min {1e3 * summary['min'][side]:9.3f} ms"
             )
         if "ratio" in summary:
-            low, high = summary["interval"]
+            low, high = summary["range"]
             verdict = "outside" if summary["differs"] else "within"
             lines.append(
                 f"{n:6d} designs  {labels[-1]}/{labels[0]} "
-                f"{summary['ratio']:.4f} [{low:.4f}, {high:.4f}], {verdict} the noise"
+                f"{summary['ratio']:.4f}, sessions {low:.4f} to {high:.4f}, "
+                f"{verdict} the noise"
             )
     return lines
 
@@ -143,7 +149,8 @@ def main(argv=None):
     parser.add_argument("--spec", default="examples/drsstc.yaml")
     parser.add_argument("--sizes", nargs="+", type=int, default=[1, 16, 128])
     parser.add_argument("--duration", type=float, default=150e-6)
-    parser.add_argument("--repeats", type=int, default=40)
+    parser.add_argument("--repeats", type=int, default=20)
+    parser.add_argument("--sessions", type=int, default=5)
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -153,9 +160,19 @@ def main(argv=None):
     labels = args.labels or [f"side{i}" for i in range(len(args.python))]
     if len(labels) != len(args.python):
         parser.error("--labels must name every --python")
-    times = measure(
-        args.python, args.spec, args.sizes, args.duration, args.repeats, args.threads
-    )
+    sessions = [
+        measure(
+            args.python,
+            args.spec,
+            args.sizes,
+            args.duration,
+            args.repeats,
+            args.threads,
+            session,
+        )
+        for session in tqdm(range(args.sessions), desc="sessions", unit="session")
+    ]
+    times = {n: np.stack([session[n] for session in sessions]) for n in args.sizes}
     print("\n".join(report(times, labels)))
 
 

@@ -7,13 +7,14 @@ state, so their crossings are located inside the step rather than quantised to i
 
 import math
 from dataclasses import dataclass
+from operator import itemgetter
 from typing import Any
 
 import numpy as np
 from scipy.optimize import brentq
 
-from thirdlight.circuit import Network, with_streamer
-from thirdlight.circuit.devices import polarity
+from thirdlight.circuit import Joint, Network, with_streamer
+from thirdlight.circuit.devices import polarity as bridge_polarity
 from thirdlight.solver.propagator import Propagator
 from thirdlight.thermal.ledger import branch_energies, integrate, ledger
 
@@ -59,7 +60,7 @@ class Result:  # pylint: disable=too-many-instance-attributes
     @property
     def drive(self):
         """Bridge output across the tank, less its differential resistance, V."""
-        swing = polarity(self.state) * self.network.bridge.gain
+        swing = bridge_polarity(self.state) * self.network.bridge.gain
         return swing * self.bus_voltage + self.u[:, 0]
 
     @property
@@ -123,7 +124,7 @@ class Result:  # pylint: disable=too-many-instance-attributes
     @property
     def _swing(self):
         """Bridge output voltage before the device drop, held over each interval, V."""
-        return polarity(self.state) * self.network.bridge.gain * self.bus_voltage
+        return bridge_polarity(self.state) * self.network.bridge.gain * self.bus_voltage
 
     @property
     def input_energy(self):
@@ -155,6 +156,38 @@ class Result:  # pylint: disable=too-many-instance-attributes
         devices = integrate(self.t, -self.u[:, 0], self.primary_current)
         channel = float(self.channel_energies.sum())
         return loops + devices + channel + float(self.loss[-1] - self.loss[0])
+
+
+@dataclass(frozen=True)
+class PairResult:
+    """A pair's run: each tower's own :class:`Result`, sampled on one time base."""
+
+    a: Result
+    b: Result
+    network: Joint
+
+    def __len__(self):
+        return len(self.a)
+
+    @property
+    def t(self):
+        """Sample times the two towers share, s."""
+        return self.a.t
+
+    @property
+    def energy(self):
+        """Stored energy of both towers and of the capacitance between them, J."""
+        return self.network.energy(np.concatenate((self.a.x, self.b.x), axis=-1))
+
+    @property
+    def input_energy(self):
+        """Energy the two buses supplied over the run, J."""
+        return self.a.input_energy + self.b.input_energy
+
+    @property
+    def dissipation(self):
+        """Energy the two towers lost between them, J; see :attr:`Result.dissipation`."""
+        return self.a.dissipation + self.b.dissipation
 
 
 def _bracket(value, span, sign, halvings=60):
@@ -196,17 +229,19 @@ def _crossing(prop, ends, u, functional, span, sign):
     return brentq(value, low, span, xtol=span * _XTOL)
 
 
-def _conduction(network, gate, x, u):
+def _conduction(network, drive, rows, x, u):
     """Polarity a blocked bridge starts to conduct with, or 0 while it stays blocked.
 
     Each candidate sign fixes which devices conduct and hence the loop equation;
     the sign is admissible when the resulting di_p/dt agrees with it. Neither
     agreeing is the diode dead zone, where the loop voltage forward biases nothing.
     """
+    gate = drive.seq.gate
     for sign in (1.0, -1.0):
-        row = network.index(gate, sign)
-        u[0] = network.offset(gate, sign)
-        if (network.a[row] @ x + network.b[row] @ u)[0] * sign > 0.0:
+        rows[drive.k] = drive.network.index(gate, sign)
+        u[drive.port] = drive.network.offset(gate, sign)
+        at = tuple(rows)
+        if (network.a[at] @ x + network.b[at] @ u)[drive.at] * sign > 0.0:
             return sign
     return 0.0
 
@@ -239,8 +274,11 @@ def _horizon(seq, t, step, duration, schedule, edge):
 
 
 def _propagators(network, step):
-    """Propagator of each bridge state of a network."""
-    return [Propagator.build(a, b, step) for a, b in zip(network.a, network.b)]
+    """Propagator of each bridge state of a network, one axis per bridge."""
+    props = np.empty(network.a.shape[:-2], dtype=object)
+    for rows in np.ndindex(props.shape):
+        props[rows] = Propagator.build(network.a[rows], network.b[rows], step)
+    return props
 
 
 class _Channel:  # pylint: disable=too-many-instance-attributes
@@ -322,7 +360,158 @@ class _Channel:  # pylint: disable=too-many-instance-attributes
         self.state = self.model.advance(self.state, voltage, margin, dt, current)
 
 
-def simulate(  # pylint: disable=too-many-statements,too-many-branches
+class _Drive:  # pylint: disable=too-many-instance-attributes
+    """One bridge under its driver: the sequencer, comparator and limiter of a run.
+
+    ``k`` is the bridge's axis in the state matrices and its place in the input,
+    ``at`` where its primary current sits in a state of ``size``.
+    """
+
+    def __init__(self, network, driver, duration, size, k=0, at=0, polarity=1):
+        self.network, self.driver = network, driver
+        self.k, self.at, self.port = k, at, k * network.b.shape[-1]
+        self.unit = np.eye(size)[at]
+        self.seq = driver.sequencer(polarity=polarity)
+        self.schedule = _burst_schedule(driver, duration)
+        if driver.interrupter is not None:
+            self.seq.burst(0.0, bool(driver.interrupter.active(0.0)))
+        self.sign_i = self.sign_fb = self.sense = 0.0
+        self.edge = 0
+
+    def settle(self, network, rows, x, u):
+        """Fix the bridge's conduction for the interval ahead, in ``rows`` and ``u``."""
+        if self.sign_i == 0.0:
+            self.sign_i = _conduction(network, self, rows, x, u)
+        rows[self.k] = self.network.index(self.seq.gate, self.sign_i)
+        u[self.port] = self.network.offset(self.seq.gate, self.sign_i)
+
+    def seek(self, a, b, prop, ends, u, span):
+        """When the comparator and the primary current cross in the interval ahead.
+
+        Returned with the comparator's functional, which :meth:`land` starts it by.
+        """
+        lead = self.driver.lead.functional(a, b, u, self.at)
+        hit_fb = hit_i = math.inf
+        if self.sign_i != 0.0:
+            hit_i = _crossing(prop, ends, u, (self.unit, 0.0), span, self.sign_i)
+        if self.sign_fb != 0.0:
+            hit_fb = _crossing(prop, ends, u, lead, span, self.sign_fb)
+        return hit_fb, hit_i, lead, self
+
+    def land(self, t, before, x, dt, pinned, lead):
+        """Close an interval of ``dt`` ending at ``t``, and return the state it leaves.
+
+        The limiter advances on the current at both ends; a commutation pins
+        the current to zero and blocks the bridge, and a comparator not yet
+        started takes its sign.
+        """
+        limiter = self.driver.limiter
+        if limiter is not None:
+            self.sense = limiter.advance(self.sense, before[self.at], x[self.at], dt)
+            if self.sense >= limiter.threshold:
+                self.seq.overcurrent(t)
+        if pinned:
+            self.sign_i = 0.0
+            x = x.copy()
+            x[self.at] = 0.0
+        elif self.sign_fb == 0.0:
+            self.sign_fb = np.sign(lead[0] @ x + lead[1])
+        return x
+
+
+def _march(channel, drives, duration, step, x, load):
+    """Step ``drives`` over the channel's network, and return the history's columns.
+
+    Every bridge's commutation and comparator crossing is located in the one
+    joint interval; crossings are taken earliest first, so a gate command that
+    shortens the interval never precedes a crossing already handed on.
+    """
+    t, history = 0.0, []
+    network = channel.network
+    rows = [0] * len(drives)
+    loaded = load is not None or channel.model is not None
+    while True:
+        for drive in drives:
+            drive.edge = _synchronise(drive.seq, t, drive.edge, drive.schedule)
+        top = network.top_voltage(x) if loaded else 0.0
+        u = np.zeros(network.b.shape[-1])
+        if load is not None:
+            u[1::3] = load(t, top)
+        u[2::3] = [drive.seq.bus_voltage(t) for drive in drives]
+        x = channel.retune(x)
+        network, props = channel.network, channel.props
+        for drive in drives:
+            drive.settle(network, rows, x, u)
+        at = tuple(rows)
+        prop = props[at]
+        history.append(
+            (
+                t,
+                x,
+                [drive.seq.gate for drive in drives],
+                at,
+                u.copy(),
+                channel.length,
+                channel.capacitance,
+                channel.loss,
+                channel.resistance,
+                [drive.sense for drive in drives],
+            )
+        )
+        if t >= duration:
+            break
+        span = min(
+            _horizon(drive.seq, t, step, duration, drive.schedule, drive.edge)
+            for drive in drives
+        )
+        if span <= 0.0:
+            t = np.nextafter(t, math.inf)
+            continue
+        ends = x, prop.advance(x, u, span)
+        a, b = network.a[at], network.b[at]
+        marks = [drive.seek(a, b, prop, ends, u, span) for drive in drives]
+        hit_i = min(mark[1] for mark in marks)
+        for hit_fb, _, _, drive in sorted(marks, key=itemgetter(0)):
+            if hit_fb < min(span, hit_i):
+                drive.sign_fb = -drive.sign_fb
+                drive.seq.crossing(t + hit_fb, drive.sign_fb)
+                shortened = min(span, drive.seq.next_time() - t)
+                if shortened < span:
+                    span, ends = shortened, (x, prop.advance(x, u, shortened))
+        first = min(span, hit_i)
+        before = x
+        x = ends[1] if first == span else prop.advance(x, u, first)
+        channel.grow(x, top, first)
+        t += first
+        for _, hit, lead, drive in marks:
+            x = drive.land(t, before, x, first, hit == first, lead)
+    columns = [np.array(column) for column in zip(*history)]
+    for column in (2, 3):
+        columns[column] = columns[column].astype(np.int8)
+    return columns
+
+
+def _result(columns, k, network, x, channel_state=None):
+    """The result bridge ``k`` leaves on ``network``, its part of the state being ``x``."""
+    times, _, gates, rows, inputs, lengths, channels, losses, ohmic, held = columns
+    port = network.b.shape[-1]
+    return Result(
+        t=times,
+        x=x,
+        gate=gates[:, k],
+        state=rows[:, k],
+        u=inputs[:, k * port : (k + 1) * port],
+        network=network,
+        length=lengths,
+        channel=channels,
+        loss=losses,
+        resistance=ohmic,
+        sense=held[:, k],
+        channel_state=channel_state,
+    )
+
+
+def simulate(
     network,
     driver,
     duration,
@@ -345,93 +534,34 @@ def simulate(  # pylint: disable=too-many-statements,too-many-branches
     the whole of its randomness, so a run at a fixed seed repeats exactly.
     """
     channel = _Channel(network, step, streamer, length0, rng)
-    network, props = channel.network, channel.props
-    unit = np.eye(network.size)[0]
-    seq = driver.sequencer()
-    schedule = _burst_schedule(driver, duration)
-    if driver.interrupter is not None:
-        seq.burst(0.0, bool(driver.interrupter.active(0.0)))
-    sign_i, sign_fb, edge = 0.0, 0.0, 0
-    limiter, sense = driver.limiter, 0.0
-    t = 0.0
-    x = np.zeros(network.size)
+    x = np.zeros(channel.network.size)
     if x0 is not None:
         x[: len(x0)] = x0
-    history = []
-    while True:
-        edge = _synchronise(seq, t, edge, schedule)
-        gate = seq.gate
-        top = float(network.top_voltage(x))
-        current = 0.0 if load is None else load(t, top)
-        u = np.array([0.0, current, seq.bus_voltage(t)])
-        x = channel.retune(x)
-        network, props = channel.network, channel.props
-        if sign_i == 0.0:
-            sign_i = _conduction(network, gate, x, u)
-        row = network.index(gate, sign_i)
-        prop = props[row]
-        u[0] = network.offset(gate, sign_i)
-        history.append(
-            (
-                t,
-                x,
-                gate,
-                row,
-                u.copy(),
-                channel.length,
-                channel.capacitance,
-                channel.loss,
-                channel.resistance,
-                sense,
-            )
-        )
-        if t >= duration:
-            break
-        span = _horizon(seq, t, step, duration, schedule, edge)
-        if span <= 0.0:
-            t = np.nextafter(t, math.inf)
-            continue
-        lead = driver.lead.functional(network.a[row], network.b[row], u)
-        ends = x, prop.advance(x, u, span)
-        hit_i = math.inf
-        if sign_i != 0.0:
-            hit_i = _crossing(prop, ends, u, (unit, 0.0), span, sign_i)
-        if sign_fb != 0.0:
-            hit_fb = _crossing(prop, ends, u, lead, span, sign_fb)
-            if hit_fb < min(span, hit_i):
-                sign_fb = -sign_fb
-                seq.crossing(t + hit_fb, sign_fb)
-                shortened = min(span, seq.next_time() - t)
-                if shortened < span:
-                    span, ends = shortened, (x, prop.advance(x, u, shortened))
-        first = min(span, hit_i)
-        before = x[0]
-        x = ends[1] if first == span else prop.advance(x, u, first)
-        channel.grow(x, top, first)
-        t += first
-        if limiter is not None:
-            sense = limiter.advance(sense, before, x[0], first)
-            if sense >= limiter.threshold:
-                seq.overcurrent(t)
-        if first == hit_i:
-            sign_i = 0.0
-            x = x.copy()
-            x[0] = 0.0
-        elif sign_fb == 0.0:
-            sign_fb = np.sign(lead[0] @ x + lead[1])
-    columns = zip(*history)
-    times, states, gates, rows, inputs, lengths, channels, losses, ohmic, held = columns
-    return Result(
-        t=np.array(times),
-        x=np.array(states),
-        gate=np.array(gates, dtype=np.int8),
-        state=np.array(rows, dtype=np.int8),
-        u=np.array(inputs),
-        network=network,
-        length=np.array(lengths),
-        channel=np.array(channels),
-        loss=np.array(losses),
-        resistance=np.array(ohmic),
-        channel_state=channel.state,
-        sense=np.array(held),
-    )
+    drives = [_Drive(network, driver, duration, len(x))]
+    columns = _march(channel, drives, duration, step, x, load)
+    return _result(columns, 0, channel.network, columns[1], channel.state)
+
+
+def simulate_pair(
+    network, drivers, duration, step, load=None, x0=None, polarity=(1, -1)
+):
+    """Run the two towers of a :class:`~thirdlight.circuit.Joint` under their own drivers.
+
+    ``polarity`` signs each driver's seed pulse, so (1, -1) starts the towers
+    in antiphase and (1, 1) in phase. ``load`` maps ``(t, tops)`` to the two
+    top-node currents, and ``x0`` holds each tower's initial state.
+    """
+    offsets = (0, network.towers[0].size)
+    drives = [
+        _Drive(net, driver, duration, network.size, k, offsets[k], polarity[k])
+        for k, (net, driver) in enumerate(zip(network.towers, drivers))
+    ]
+    x = np.zeros(network.size)
+    for at, part in zip(offsets, x0 or ()):
+        x[at : at + len(part)] = part
+    columns = _march(_Channel(network, step, None), drives, duration, step, x, load)
+    towers = [
+        _result(columns, k, net, part)
+        for k, (net, part) in enumerate(zip(network.towers, network.split(columns[1])))
+    ]
+    return PairResult(*towers, network=network)

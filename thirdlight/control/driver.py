@@ -65,9 +65,13 @@ class Driver:
         """Supply voltage ``elapsed`` seconds after a burst start, held between bursts."""
         return self.bus if self.ramp is None else float(self.ramp.voltage(elapsed))
 
-    def sequencer(self, start=0.0):
-        """Gate state machine for this driver, from time ``start``."""
-        return GateSequencer(self, start)
+    def sequencer(self, start=0.0, polarity=1):
+        """Gate state machine for this driver, from time ``start``.
+
+        ``polarity`` is the sign of the seed pulse that opens each burst; -1
+        mirrors every command, which is how one of a pair is started in antiphase.
+        """
+        return GateSequencer(self, start, polarity)
 
     def edges(self, duration):
         """Interrupter transition times in (0, duration]; empty when ungated."""
@@ -84,14 +88,15 @@ class GateSequencer:
     far as :meth:`next_time` before calling :meth:`fire`.
     """
 
-    def __init__(self, driver, start=0.0):
+    def __init__(self, driver, start=0.0, polarity=1):
         self.driver = driver
+        self._seed = 1 if polarity > 0 else -1
         self._pending = deque()
         self._burst_start = start
         ungated = driver.interrupter is None
         self._enabled = ungated
         self._tripped = False
-        self._gate = 1 if ungated else 0
+        self._gate = self._seed if ungated else 0
 
     @property
     def gate(self):
@@ -127,7 +132,7 @@ class GateSequencer:
         if not self._enabled:
             return
         sign = 1 if sign > 0 else -1
-        if self._tripped and sign < 0:
+        if self._tripped and sign != self._seed:
             self._enabled = False
             self._pending.clear()
             self._pending.append((t + self.driver.delay, 0))
@@ -144,19 +149,19 @@ class GateSequencer:
         self._pending.append((target, sign))
 
     def burst(self, t, on):
-        """Interrupter edge: seed a positive pulse on enable, force 0 on disable."""
+        """Interrupter edge: seed a pulse of the start polarity on enable, force 0 on disable."""
         self._pending.clear()
         self._enabled = bool(on)
         self._tripped = False
         if on:
             self._burst_start = t
-        self._gate = 1 if on else 0
+        self._gate = self._seed if on else 0
 
     def overcurrent(self, t):
         """Limiter over its reference at ``t``: latch the burst off until the next one.
 
-        The bridge stops at the next negative-going crossing, where the current
-        is near zero, or at once while the limiter's blanking still runs.
+        The bridge stops at the next crossing against the start polarity, where
+        the current is near zero, or at once while the limiter's blanking still runs.
         """
         if not self._enabled:
             return

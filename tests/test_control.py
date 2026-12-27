@@ -51,9 +51,9 @@ HISTORY = (
 )
 
 
-def replay(driver, script, start=0.0):
+def replay(driver, script, start=0.0, polarity=1):
     """Run a scripted event list as an integrator would, returning gate changes."""
-    sequencer = GateSequencer(driver, start)
+    sequencer = GateSequencer(driver, start, polarity)
     history = []
     previous = sequencer.gate
 
@@ -198,6 +198,19 @@ def test_gate_sequence():
     sequencer.crossing(0.0, -1)
     assert sequencer.next_time() == math.inf
     np.testing.assert_allclose(replay(GATED, SCRIPT), HISTORY, rtol=1e-12)
+
+
+def test_a_negative_start_polarity_mirrors_the_gate_sequence():
+    """The seed pulse and every command after it change sign with the crossings."""
+    mirrored = tuple(
+        (time, method, -argument if method == "crossing" else argument)
+        for time, method, argument in SCRIPT
+    )
+    expected = [(time, -gate) for time, gate in HISTORY]
+    np.testing.assert_allclose(
+        replay(GATED, mirrored, polarity=-1), expected, rtol=1e-12
+    )
+    assert Driver(lead=PhaseLead(0.0)).sequencer(polarity=-1).gate == -1
 
 
 def test_gate_sequence_without_dead_time():

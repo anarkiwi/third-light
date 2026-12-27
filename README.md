@@ -115,7 +115,7 @@ Default channel model: the scalar one. The grown tree reads below the published
 spark-length band and flattens the within-coil exponent, docs/design.md §3.4e.
 
 ```python
-from thirdlight.pair import Pair
+from thirdlight.pair import Pair, Twin
 
 towers = Pair(design, other, separation=1.2)   # centre to centre, m
 towers.frequencies, towers.detune   # the two isolated f1, and their fractional detune
@@ -124,6 +124,13 @@ towers.coupling                     # c_mutual / c_self, the fractional splittin
 towers.split.f                      # the two coupled-mode frequencies, Hz
 towers.locks                        # modes shared between the towers, not localised
 towers.bridges(reach, other_reach)  # antiphase drive spans towers.gap
+
+twin = Twin(machine, other_machine, separation=1.2)   # both driven, started in antiphase
+twin.pair                           # the cold Pair of the two machines
+result = twin.run(200e-6)           # two bridges and drivers, every mode, one time base
+result.a.primary_current, result.b.top_voltage   # each tower's own Result
+result.energy                       # both towers and the capacitance between them
+Twin(machine, other_machine, 1.2, polarity=(1, 1))   # started in phase
 ```
 
 ```python
@@ -148,10 +155,11 @@ component-resolved loss extraction, the Foster/Cauer thermal networks,
 junction temperature and settled interrupter cycle that consume it, and the
 schema round trip, labelled output, plots, design-space sweeps and the optimiser
 glue, the batched stepper on both targets, the thermoacoustic spark audio, the
-side-by-side pair with its mutual capacitance and coupled modes, and the
+side-by-side pair with its mutual capacitance and coupled modes and its two
+driven machines in the time domain, and the
 discharge tree: filament electrostatics, dielectric-breakdown growth, the grown
 tree as a channel model on the solver and its three-dimensional plot (roadmap
-phases 1 to 7). JavaTC import is dropped, not deferred: no public source
+phases 1 to 8). JavaTC import is dropped, not deferred: no public source
 documents its saved format, so a parser guessed at it could be validated against
 nothing. Open items are
 listed in docs/design.md §7.1.

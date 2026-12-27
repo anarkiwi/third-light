@@ -2,7 +2,9 @@
 
 Each coil is solved on its own axisymmetric problem, neither tower perturbing
 the other's, and the two meet only at their top nodes, where essentially all of
-a grounded quarter-wave resonator's charge sits. See docs/design.md 3.8.
+a grounded quarter-wave resonator's charge sits. :class:`Pair` is the cold pair's
+two modes and :class:`Twin` two driven machines in the time domain. See
+docs/design.md 3.8.
 """
 
 import math
@@ -12,9 +14,12 @@ from functools import cached_property
 import numpy as np
 from scipy.constants import epsilon_0
 
+from thirdlight.circuit import join
 from thirdlight.em import capacitance
 from thirdlight.geometry import Design
+from thirdlight.machine import Machine
 from thirdlight.secondary import Modes, resonance
+from thirdlight.solver.stepping import simulate_pair
 
 FOUR_PI_EPS0 = 4.0 * math.pi * epsilon_0
 
@@ -268,3 +273,48 @@ class Pair:
     def bridges(self, reach_a, reach_b):
         """Whether antiphase drive bridges :attr:`gap`; see :func:`bridged_gap`."""
         return bridges(self.gap, reach_a, reach_b)
+
+
+@dataclass(frozen=True)
+class Twin:
+    """Two machines standing ``separation`` apart, run together in the time domain.
+
+    Each keeps its own bridge, tank, bus, driver and every mode it carries, and
+    they meet through :attr:`Pair.capacitance` alone. ``polarity`` signs the two
+    drivers' seed pulses: (1, -1) starts the towers in antiphase, (1, 1) in phase.
+    """
+
+    a: Machine
+    b: Machine
+    separation: float
+    polarity: tuple = (1, -1)
+
+    @cached_property
+    def pair(self):
+        """The cold :class:`Pair` of the two machines' designs and resonances."""
+        return Pair(
+            self.a.design, self.b.design, self.separation, self.a.eigen, self.b.eigen
+        )
+
+    @cached_property
+    def network(self):
+        """The two machines' networks joined at their top nodes."""
+        return join(self.a.network, self.b.network, self.pair.capacitance)
+
+    @property
+    def step(self):
+        """Nominal integration step, the finer of the two machines'."""
+        return min(self.a.step, self.b.step)
+
+    def run(self, duration, step=None, load=None, x0=None):
+        """Simulate ``duration`` seconds; see :func:`~thirdlight.solver.simulate_pair`."""
+        drivers = (self.a.driver, self.b.driver)
+        return simulate_pair(
+            self.network,
+            drivers,
+            duration,
+            step or self.step,
+            load,
+            x0,
+            self.polarity,
+        )

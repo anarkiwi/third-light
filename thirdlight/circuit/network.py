@@ -344,6 +344,74 @@ def with_streamer(network, resistance, capacitance):
     return replace(network, a=a, b=b, streamer=(resistance, capacitance))
 
 
+@dataclass(frozen=True)
+class Joint:
+    """Two networks joined at their top nodes by the pair's mutual capacitance.
+
+    State and input are the towers' own laid end to end, and ``a`` and ``b``
+    carry one leading axis per bridge. ``external`` is what the pairing adds to
+    the two top nodes' capacitance, §3.8 of docs/design.md.
+    """
+
+    a: np.ndarray
+    b: np.ndarray
+    towers: tuple
+    external: np.ndarray
+
+    @property
+    def size(self):
+        """State dimension, the sum of the two towers'."""
+        return self.a.shape[-1]
+
+    def split(self, x):
+        """Each tower's own part of the state."""
+        cut = self.towers[0].size
+        return np.asarray(x)[..., :cut], np.asarray(x)[..., cut:]
+
+    def top_voltage(self, x):
+        """Top-node potential of each tower, on a trailing axis, V."""
+        tops = [net.top_voltage(part) for net, part in zip(self.towers, self.split(x))]
+        return np.stack(tops, axis=-1)
+
+    def energy(self, x):
+        """Stored energy of the two towers and of :attr:`external` between their tops."""
+        own = sum(net.energy(part) for net, part in zip(self.towers, self.split(x)))
+        top = self.top_voltage(x)
+        return own + 0.5 * np.einsum("...i,ij,...j->...", top, self.external, top)
+
+
+def join(first, second, capacitance):
+    """Joint state space of two networks whose top nodes share a Maxwell matrix.
+
+    ``capacitance`` less the towers' own mode-1 c_m is an external branch on
+    the two top nodes, drawing i = E dV/dt from them. A top-node current forces
+    every mode alike, so each modal row gains -i / c_m, with dV/dt solved for.
+    """
+    towers = (first, second)
+    if any(net.streamer is not None for net in towers):
+        raise ValueError("a joined network carries no streamer branch")
+    cut, size, inputs = first.size, first.size + second.size, first.b.shape[-1]
+    a = np.zeros((STATES, STATES, size, size))
+    b = np.zeros((STATES, STATES, size, 2 * inputs))
+    a[..., :cut, :cut] = first.a[:, None]
+    a[..., cut:, cut:] = second.a[None]
+    b[..., :cut, :inputs] = first.b[:, None]
+    b[..., cut:, inputs:] = second.b[None]
+    top, sink = np.zeros((2, size)), np.zeros((size, 2))
+    for k, (net, start) in enumerate(zip(towers, (0, cut))):
+        modal = slice(start + net.loops + 1, start + 2 * net.loops)
+        top[k, modal] = 1.0
+        sink[modal, k] = -1.0 / net.capacitances[1:]
+    own = np.diag([net.capacitances[1] for net in towers])
+    external = np.asarray(capacitance, dtype=float) - own
+    stiffness = -top @ sink
+    if np.linalg.eigvalsh(np.linalg.inv(stiffness) + external).min() <= 0.0:
+        raise ValueError("the joined top nodes' stored energy is indefinite")
+    current = external @ np.linalg.inv(np.eye(2) + stiffness @ external) @ top
+    mix = np.eye(size) + sink @ current
+    return Joint(a=mix @ a, b=mix @ b, towers=towers, external=external)
+
+
 def tune(primary_inductance, frequency, ratio=1.0):
     """Series tank capacitance placing the primary resonance at ``ratio`` times ``frequency``."""
     return 1.0 / (primary_inductance * (2.0 * math.pi * ratio * frequency) ** 2)

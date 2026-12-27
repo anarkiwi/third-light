@@ -1,6 +1,13 @@
 """Time domain: exact piecewise-LTI propagators and event stepping."""
 
 from thirdlight.solver.propagator import Propagator, derivative
-from thirdlight.solver.stepping import Result, simulate
+from thirdlight.solver.stepping import PairResult, Result, simulate, simulate_pair
 
-__all__ = ["Propagator", "Result", "derivative", "simulate"]
+__all__ = [
+    "PairResult",
+    "Propagator",
+    "Result",
+    "derivative",
+    "simulate",
+    "simulate_pair",
+]

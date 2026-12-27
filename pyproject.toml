@@ -32,7 +32,7 @@ include = ["thirdlight*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["examples"]
+pythonpath = ["examples", "tools"]
 addopts = "-n auto -q"
 markers = [
     "cuda: requires a CUDA device",
@@ -40,7 +40,7 @@ markers = [
 ]
 
 [tool.pysayme]
-roots = ["thirdlight", "tests", "examples"]
+roots = ["thirdlight", "tests", "examples", "tools"]
 strict-roots = true
 strict-reasons = true
 vectorize = true
@@ -61,7 +61,7 @@ target-version = ["py312"]
 
 [tool.pylint.main]
 jobs = 0
-init-hook = "import sys; sys.path[:0] = ['.', 'examples']"
+init-hook = "import sys; sys.path[:0] = ['.', 'examples', 'tools']"
 
 [tool.pylint.format]
 max-line-length = 100

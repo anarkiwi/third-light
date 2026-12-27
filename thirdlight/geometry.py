@@ -62,6 +62,11 @@ class Rings:
             )
         )
 
+    @classmethod
+    def none(cls):
+        """An empty ring set."""
+        return cls(*(np.zeros(0) for _ in range(5)))
+
     def mirrored(self):
         """Image rings in a ground plane at z = 0, with the sign carried by charge."""
         return Rings(self.a, -self.z, self.n, self.w, self.rw)
@@ -413,6 +418,9 @@ class Design:  # pylint: disable=too-many-instance-attributes
     """A complete coil: secondary, top load, former, primary, and ground plane.
 
     ``top_load`` is one part or a sequence of them, all on the top node.
+    ``grounded`` parts are conductors held at ground in the charge solve, the
+    primary's turns among them where ``ground_primary`` is set, and
+    ``top_capacitance`` is a lumped capacitance from the top node to ground.
     """
 
     secondary: Solenoid
@@ -425,10 +433,14 @@ class Design:  # pylint: disable=too-many-instance-attributes
     top_load_sections: int = 32
     breakout_sections: int = 8
     former_sections: int = 96
+    grounded: tuple = ()
+    ground_primary: bool = False
+    top_capacitance: float = 0.0
 
     def __post_init__(self):
         if isinstance(self.top_load, list):
             object.__setattr__(self, "top_load", tuple(self.top_load))
+        object.__setattr__(self, "grounded", tuple(self.grounded))
         if self.breakout is None:
             return
         gap = min((clearance(part, self.breakout) for part in self.loads), default=1.0)
@@ -464,9 +476,14 @@ class Design:  # pylint: disable=too-many-instance-attributes
     def top_load_rings(self):
         """Rings of the top load and breakout point, empty if there is neither."""
         parts = self.electrode_rings()
-        if not parts:
-            return Rings(*(np.zeros(0) for _ in range(5)))
-        return Rings.concat(*parts)
+        return Rings.concat(*parts) if parts else Rings.none()
+
+    def grounded_rings(self):
+        """Rings of the conductors held at ground: the declared parts, then the primary."""
+        parts = [part.discretise(self.top_load_sections) for part in self.grounded]
+        if self.ground_primary:
+            parts.append(self.primary_rings())
+        return Rings.concat(*parts) if parts else Rings.none()
 
     def _per_ring(self, value):
         """``value`` of each electrode part repeated over that part's rings."""
@@ -510,6 +527,7 @@ class Design:  # pylint: disable=too-many-instance-attributes
             top = tuple(_part(part) for part in top)
         elif top is not None:
             top = _part(top)
+        spec["grounded"] = tuple(_part(part) for part in spec.get("grounded", ()))
         return cls(
             secondary=Solenoid(**spec.pop("secondary")),
             primary=Primary(**spec.pop("primary")),

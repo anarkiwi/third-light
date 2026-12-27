@@ -36,6 +36,9 @@ All lengths are metres, measured from the ground plane at z = 0.
 | `former.base` | height of the former's bottom face |
 | `former.permittivity` | relative permittivity, default 2.56 (polystyrene) |
 | `former.loss_tangent` | effective loss tangent of the modal capacitance, default 0; it adds tan d/(omega c_m) to each mode's damping, so the share of the modal field the former holds is the caller's to apply |
+| `grounded` | list of conductors held at ground in the charge solve, each a part as `top_load`'s; default none |
+| `ground_primary` | hold the primary's turns at ground in the charge solve, default false |
+| `top_capacitance` | lumped capacitance from the top node to ground, F, default 0 |
 | `ground_plane` | image a conducting plane at z = 0 |
 | `sections` | secondary ring sections, 50–400 |
 | `top_load_sections` | rings around the top-load surface |

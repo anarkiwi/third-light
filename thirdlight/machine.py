@@ -6,6 +6,7 @@ given against the resonance -- the tuned tank capacitance and the phase lead in
 degrees -- so a :class:`Machine` carries a built state space, ready to run.
 """
 
+import math
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -150,6 +151,24 @@ class Machine:  # pylint: disable=too-many-instance-attributes
     def frequency(self):
         """Driven resonance, the first secondary mode, Hz."""
         return float(self.network.frequencies[0])
+
+    @property
+    def voltage_ceiling(self):
+        """Top voltage no burst from rest can pass, V; infinite with none to end it.
+
+        The bridge puts in at most g V |i_p| and the primary current holds at
+        least L_s i_p^2 / 2, L_s its leakage inductance, so the stored energy is
+        under (g V T)^2 / 2 L_s after an on time T. All of it on the modes'
+        capacitances in phase is sqrt(2 E sum 1 / c_m) at the top.
+        """
+        gate = self.driver.interrupter
+        if gate is None:
+            return math.inf
+        ramp = self.driver.ramp
+        bus = self.driver.bus if ramp is None else max(ramp.initial, ramp.final)
+        leakage = 1.0 / np.linalg.inv(self.network.inductances)[0, 0]
+        energy = (self.network.bridge.gain * bus * gate.on_time) ** 2 / (2.0 * leakage)
+        return math.sqrt(2.0 * energy * np.sum(1.0 / self.network.capacitances[1:]))
 
     @property
     def step(self):

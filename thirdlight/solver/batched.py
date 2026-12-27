@@ -258,7 +258,19 @@ def _schedule(drivers, durations):
     return when, opens
 
 
-def pack(machines, dtype=np.float64, load=None, streamers=None, reach=REACH):
+def _reach(machines, streamers):
+    """Longest channel any design's burst can grow: its equilibrium at the voltage ceiling.
+
+    ``REACH`` where a design has no burst to bound.
+    """
+    lengths = [
+        s.equilibrium(m.voltage_ceiling) for m, s in zip(machines, streamers or ())
+    ]
+    longest = max(lengths, default=REACH)
+    return longest if math.isfinite(longest) else REACH
+
+
+def pack(machines, dtype=np.float64, load=None, streamers=None, reach=None):
     """Batch constants of ``machines``, each stepped at its own :attr:`Machine.step`.
 
     ``load`` exists only to be refused: a top-node injection is an arbitrary
@@ -266,7 +278,8 @@ def pack(machines, dtype=np.float64, load=None, streamers=None, reach=REACH):
     of disagreeing shape and inexact propagators are refused too.
 
     ``streamers`` gives each design a scalar channel model. Its propagators are built
-    here at every level up to a length of ``reach`` metres, which a run may not pass.
+    here at every level up to a length of ``reach`` metres, which a run may not pass;
+    left out it is the most the designs' own bursts can grow, :func:`_reach`.
     """
     if load is not None:
         raise ValueError(
@@ -279,6 +292,7 @@ def pack(machines, dtype=np.float64, load=None, streamers=None, reach=REACH):
     _reject(machines)
     if not all(isinstance(s, Streamer) for s in streamers or ()):
         raise ValueError("the batched stepper carries the scalar channel model only")
+    reach = _reach(machines, streamers) if reach is None else reach
     levels = _levels(streamers, reach, len(machines))
     if streamers is not None:
         streamers = list(streamers)

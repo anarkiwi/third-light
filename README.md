@@ -101,6 +101,7 @@ from thirdlight.discharge import Growth, calibration
 
 machine.breakout().voltage        # top voltage that breaks the electrode out, V
 streamer = machine.streamer()     # lumped channel load, the default
+arc = machine.arc()               # or one whose resistance follows the arc law, design.md 3.4f
 result = machine.run(200e-6, streamer=streamer)
 result.length                     # streamer length, m, per sample
 result.streamer_power             # channel dissipation, W

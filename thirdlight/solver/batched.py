@@ -22,6 +22,7 @@ from gateburner.kernels import Kernel, fmax, fmin, nextafter, source
 from thirdlight import backend
 from thirdlight.circuit import with_streamer
 from thirdlight.circuit.devices import STATES, polarity
+from thirdlight.discharge.streamer import Streamer, extended
 from thirdlight.solver import stepping
 from thirdlight.solver.kernels import (
     SERIES,
@@ -276,6 +277,8 @@ def pack(machines, dtype=np.float64, load=None, streamers=None, reach=REACH):
     if not machines:
         raise ValueError("pack needs at least one machine")
     _reject(machines)
+    if not all(isinstance(s, Streamer) for s in streamers or ()):
+        raise ValueError("the batched stepper carries the scalar channel model only")
     levels = _levels(streamers, reach, len(machines))
     if streamers is not None:
         streamers = list(streamers)
@@ -387,16 +390,6 @@ def _breaks(stress, x, loops, d):
         if abs(field) >= 1.0:
             return True
     return False
-
-
-@source
-def _extend(length, voltage, growth, gradient, cooling, dt):
-    """Length after ``dt`` at a held top voltage, as :meth:`Streamer.advance`."""
-    if voltage > gradient * length:
-        rate = growth * gradient + 1.0 / cooling
-        target = growth * voltage / rate
-        return target + (length - target) * math.exp(-rate * dt)
-    return length * math.exp(-dt / cooling)
 
 
 @source
@@ -691,7 +684,7 @@ def _step_design(  # pylint: disable=too-many-branches,too-many-statements
             restore(basis_re[eigen], basis_im[eigen], out_re, out_im, x, size, d)
         t += first
         if arcs and (length > 0.0 or _breaks(stress, x, loops, d)):
-            length = _extend(length, abs(top), growth, gradient, cooling, first)
+            length = extended(length, abs(top), growth, gradient, cooling, first)
         if limited:
             args = burden, hold, bleed, ratio, leak, knee, loop
             middle = sense + 0.5 * first * _sense_rate(sense, current, *args)

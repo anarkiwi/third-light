@@ -712,6 +712,65 @@ reaches 106 to 189 segments over the three bus points at h = 0.05 m, and 462 of
 a 512-segment buffer at h = 0.02, so the hundreds of segments a real bang
 carries are reachable at a growth step of a few centimetres.
 
+### 3.4f A channel whose conductance is a state
+
+§3.4a's table is one coil loading its spark with 50 kΩ in a short burst and
+20 kΩ in a long one, which a constant cannot follow. `discharge.ArcChannel` is
+a second scalar model on §3.4d's interface whose conductance g is a state of
+the first-order arc law, Mayr's [32] in the form Kizilcay and Pniok [33] and
+Johns, Aggarwal and Song [34] give it for a long arc in air:
+
+    dg/dt = (G - g) / τ,    G = |i| / (u(I) ℓ),    u = u₁ I^-n,    τ = β I^α / ℓ
+
+with i the channel current, I its peak over the cycle and ℓ the length. G is
+the conductance a steady arc settles at, so u is its stationary gradient. The
+branch is rebuilt at R = 1/g as g moves through levels geometric in the same
+tolerance as the capacitance's, a stage being one level of each. The length
+law is §3.4's with the sustaining gradient replaced by the drop the conductance
+itself gives, |i| / (g ℓ), which removes §3.4a's double count: the channel's
+resistance is the only account of the gradient along it. With τ → 0 and n = 0
+the drop is u₁ and the length is the scalar model's exactly.
+
+The update holds the current over an interval, where the law is linear in g and
+a step is one exponential. I is not tracked across zero crossings, which a
+branch that is rebuilt as it heats can chatter through: the branch's capacitor
+integrates its current, so at the driven frequency its voltage is the current's
+quadrature and I² = i² + (ω C v_C)² at every sample. A conductance floor of a
+thousandth of the branch's own susceptance stands in for the residual
+ionisation a cold channel starts from; a burst does not depend on it, on the
+tolerance or on the step, to five parts in a thousand.
+
+The constants are not fitted here. The defaults are [34]'s secondary arc,
+u = 75 I^-0.4 V/cm for 1 to 55 A peak and τ = 2.51e-3 I^1.4 / ℓ seconds with ℓ
+in centimetres, in SI u₁ = 7.5e3 V/m and β = 2.51e-5 s·m. [34] itself was not
+obtainable: both are taken from [35] and from a review [36] that prints β as
+2.51e-3 in its nomenclature and 2.51e-5 in a later table, the same number per
+centimetre and per metre, so β is unverified against its primary source. Per
+centimetre it gives 0.4 ms at 20 A over 4 m, and read per metre 40 ms, longer
+than the half cycle the law is used within. [33]'s own form, u = u₀ + r₀|i| with
+0.9 kV/m and 40 mΩ/m and τ = 0.25 ms (ℓ / 0.2 m)^-0.4, was read from its
+author's later paper [37] and is a different stationary law, not built.
+
+These laws were fitted to 50 Hz arcs of amperes to kiloamperes and metres, and
+are used here at 100 kHz and up, around an ampere. Two things follow on the
+example machine. The time constant is tens of microseconds, a few cycles, so the
+conductance follows the burst envelope and carries no memory from one burst to
+the next. And the stationary gradient is 3 to 6 kV/m, forty times below the
+2 kV/cm §3.4a takes from measured Tesla sparks, so the channel is no longer
+ceiling limited at V/E and its length is set by the growth gain and cooling
+time that §3.4a found did not matter: on their defaults the 150 µs burst grows
+3.9 m where the scalar model gives 1.2 m and the coil publishes about that. The
+length constants would have to be refitted for this model, which
+`calibration.fit` does for any model carrying them, and has not been.
+
+Against §3.4a's table the resistance falls the right way and lands low. At the
+end of the 150 µs burst the median over the cycle is 20 kΩ at 2.5 A, and with
+the burst stretched to 600 µs it is 9 kΩ at 6.3 A, where Ward's fits are 50 and
+20 kΩ: the same constants give the long burst the lighter load, by a similar
+factor, since u falls with current, and both sit a factor of two to three
+below. Per metre the model is 5 kΩ/m against the table's 20 to 80. The scalar
+model stays the default, and the batched stepper carries it alone.
+
 ### 3.5 Loss extraction
 
 Conduction loss is already in the state space and comes back out of it by
@@ -1033,7 +1092,7 @@ thirdlight/
   secondary.py     ladder assembly, eigen-solve, modal reduction
   circuit/         bridge, tank, bus, diode/IGBT companion models, state-space builder
   control/         feedback CT, phase lead, comparator/delay, interrupter, MIDI, QCW ramp
-  discharge/       breakout, Fritz load, length dynamics, filament tree, DBM growth
+  discharge/       breakout, Fritz load, length dynamics, arc law, filament tree, DBM growth
   thermal/         loss extraction; Foster and Cauer networks, junction temperature
   solver/          expm precompute, event stepping, CUDA and CPU kernels
   batch.py         design-space expansion, sweep runner, Optuna/scipy objective glue
@@ -1112,6 +1171,12 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Tip potential | the drive less i R_path at every node, and the drive itself at zero current | exact |
 | Growth clock | segments grown over a span against v t / h at 3.4a's velocity, in thirds of a segment | the carried remainder, 9 or 10 of 10 |
 | Channel resistivity | `series_resistance` of a one-metre channel against Fritz's 220 kOhm | 1e-12 rel |
+| Arc law, stationary | a held current against u = 75 I^-0.4 V/cm, at 1, 5 and 55 A | 1e-12 rel |
+| Arc law, step response | 1/e of the gap left one time constant after a current step, in 1, 7 and 500 steps; the constant itself in the published units | 1e-9 rel; 1e-12 rel |
+| Arc law, no memory | tau -> 0 at a fixed gradient against the scalar model's length under random voltages and currents | 1e-12 rel |
+| Arc current amplitude | i^2 + (omega C v_C)^2 of a sinusoid through the series R-C at thirteen phases | 1e-12 rel |
+| Arc-law burst | bus energy against dissipation and storage as the branch is rebuilt; the burst against a quarter step, a quarter tolerance and a tenth of each floor | 1e-4, and 1e-5 at a quarter step; 5e-3 |
+| Arc load against burst length | the resistance late in a 600 us burst against a 150 us one on the same constants | under 0.8 of it, as [29]'s 20 against 50 kOhm |
 | Pruning | the decayed tree against the grown one's prefix, and the root left behind | prefix exact; extent within half a growth step |
 | Coupled bang | the tree at every interval of a run that breaks out on its own | valid `Tree` throughout, extent monotone, segments one step |
 | Grown-channel levels | the stages a decaying channel lands on, against the ones it grew through | no stage rebuilt |
@@ -1285,11 +1350,19 @@ black, pylint; the ngspice executable for circuit cross-checks.
    bridges under their own drivers. Each tower takes its own channel model, and
    two channels that span the gap become one arc between the tops.
    What a pair does not carry is in §7.1.
+9. A channel whose conductance is a state. Done; §3.4f. A second scalar model
+   on the channel-model interface, the first-order arc law with constants from
+   the fault-arc literature and none fitted here, so a long burst loads the coil
+   more lightly than a short one. It lands below the published coil loads and
+   its length constants are not refitted; the scalar model stays the default.
 
 ### 7.1 Open
 
 Each item is listed here and nowhere else in this roadmap.
 
+- **The arc-law channel.** §3.4f's length constants are the scalar model's and are not refitted to
+  it, its time constant's coefficient is unverified against [34], and the batched stepper does not
+  carry it.
 - **Sweeps on the batch.** `batch.performance`, `batch.spark`, `calibration.sweep` and
   `calibration.fit` step one design at a time.
 - **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch
@@ -1356,3 +1429,9 @@ Each item is listed here and nowhere else in this roadmap.
 29. "An arc measurement," 4hv.org forum, 2013: "Uspring" on currents measured inside the top load (p. 1), S. Ward on series loads matched to a coil in short bursts and QCW (p. 3, correcting p. 2). https://web.archive.org/web/20240121073917/https://4hv.org/e107_plugins/forum/forum_viewtopic.php?id=153922
 30. Loneoceans Laboratories, DRSSTC 1, 2 and 3, secondary frequencies with a wire on the top load. https://www.loneoceans.com/labs/drsstc1/ , https://www.loneoceans.com/labs/drsstc2/ , https://www.loneoceans.com/labs/drsstc3/
 31. "A streamer load measurement with a DRSSTC," 4hv.org forum, 2012. https://web.archive.org/web/20240121073817/https://4hv.org/e107_plugins/forum/forum_viewtopic.php?id=137883
+32. O. Mayr, "Beiträge zur Theorie des statischen und des dynamischen Lichtbogens," *Archiv für Elektrotechnik* 37(12), 588–608, 1943.
+33. M. Kizilcay, T. Pniok, "Digital simulation of fault arcs in power systems," *European Transactions on Electrical Power* 1(1), 55–60, 1991.
+34. A. T. Johns, R. K. Aggarwal, Y. H. Song, "Improved techniques for modelling fault arcs on faulted EHV transmission systems," *IEE Proc. Generation, Transmission and Distribution* 141(2), 148–154, 1994. Not obtained; its constants are taken from [35] and [36].
+35. K. Ngamsanroaj, S. Premrudeepreechacharn, secondary arc modelling for single-pole reclosing, *Int. Conf. on Power Systems Transients*, 2009. https://www.ipstconf.org/papers/Proc_IPST2009/09IPST059.pdf
+36. M. Abasi, A. Rahmatifar, A. A. Ghadimi, review of arc fault parameters, modelling and software implementation, *Results in Engineering* 28, 107897, 2025.
+37. M. Kizilcay, P. La Seta, "Digital simulation of fault arcs in medium-voltage distribution networks," *Power Systems Computation Conference*, 2005.

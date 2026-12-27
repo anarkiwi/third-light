@@ -256,7 +256,9 @@ def _bound_bound(b, area, ground, split):
     sums are known and the diagonal is whatever the off-diagonal terms leave
     over; the diagonal's own image term is already in place and is kept. Dropping
     the diagonal instead loses an order of convergence. Image bands lie outside
-    the closed surface and so add no flux of their own.
+    the closed surface and so add no flux of their own. A band lying on the
+    ground plane is its own image and has no such term: the two cancel at every
+    other band, and what is left of its column is the diagonal alone.
     """
     count = b.shape[1]
     out = np.zeros((count, count))
@@ -266,7 +268,7 @@ def _bound_bound(b, area, ground, split):
             v = 0.0
             if i != j:
                 v = band_pair_field(band, _band(b, j, False), split)
-            if ground:
+            if ground and not (i == j and band[1] == 0.0):
                 v -= band_pair_field(band, _band(b, j, True), split)
             out[i, j] = v
     column = np.dot(area, out)

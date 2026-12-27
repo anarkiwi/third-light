@@ -4,6 +4,7 @@ import math
 import sys
 from dataclasses import replace
 
+import numba
 import numpy as np
 import pytest
 from scipy.constants import epsilon_0
@@ -269,6 +270,23 @@ def test_former_dielectric_lowers_the_resonant_frequency():
         solenoid_design(2.56, sections=10, turns=20, former_sections=12), modes=1
     )
     assert loaded.f[0] < air.f[0]
+
+
+def grounded(base):
+    """The small coil on a former whose foot stands ``base`` above the ground plane."""
+    design = solenoid_design(2.56, sections=10, turns=20, former_sections=12)
+    top = design.former.base + design.former.length
+    return replace(design, former=replace(design.former, base=base, length=top - base))
+
+
+def test_former_on_the_ground_plane_is_the_limit_of_one_just_above_it():
+    threads = numba.get_num_threads()
+    numba.set_num_threads(1)
+    try:
+        standing = resonance(grounded(0.0), modes=1).f[0]
+    finally:
+        numba.set_num_threads(threads)
+    assert standing == pytest.approx(resonance(grounded(1e-6), modes=1).f[0], rel=1e-5)
 
 
 @pytest.mark.slow

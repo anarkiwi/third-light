@@ -10,6 +10,7 @@ from thirdlight.circuit.network import (
     from_modes,
     join,
     tune,
+    with_arc_end,
     with_streamer,
 )
 
@@ -28,5 +29,6 @@ __all__ = [
     "from_modes",
     "join",
     "tune",
+    "with_arc_end",
     "with_streamer",
 ]

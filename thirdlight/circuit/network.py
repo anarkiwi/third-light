@@ -315,6 +315,27 @@ def from_design(design, tank, bridge, bus=Bus(), modes=2, **loss_kwargs):
     )
 
 
+def _bordered(network):
+    """State matrices of ``network`` with one more state, coupled to nothing yet."""
+    size = network.a.shape[-1]
+    a = np.zeros((len(network.a), size + 1, size + 1))
+    a[:, :size, :size] = network.a
+    b = np.zeros((len(network.b), size + 1, network.b.shape[-1]))
+    b[:, :size] = network.b
+    return a, b
+
+
+def with_arc_end(network, resistance):
+    """Network holding one end of an arc that joins its top node to a neighbour's.
+
+    The channel's branch to ground is gone and its state stays, inert, so a run
+    keeps one state vector. ``resistance`` is this tower's share of the arc,
+    recorded with no capacitance; the arc itself is the joint's conductance.
+    """
+    a, b = _bordered(network)
+    return replace(network, a=a, b=b, streamer=(resistance, 0.0))
+
+
 def with_streamer(network, resistance, capacitance):
     """Network with a lumped streamer branch, R in series with C, on the top node.
 
@@ -331,10 +352,7 @@ def with_streamer(network, resistance, capacitance):
     """
     size = network.a.shape[-1]
     rows = np.arange(network.loops + 1, 2 * network.loops)
-    a = np.zeros((len(network.a), size + 1, size + 1))
-    a[:, :size, :size] = network.a
-    b = np.zeros((len(network.b), size + 1, network.b.shape[-1]))
-    b[:, :size] = network.b
+    a, b = _bordered(network)
     gain = 1.0 / (resistance * network.capacitances[1:])
     a[:, rows[:, None], rows] -= gain[:, None]
     a[:, rows, size] += gain
@@ -357,6 +375,7 @@ class Joint:
     b: np.ndarray
     towers: tuple
     external: np.ndarray
+    conductance: float = 0.0
 
     @property
     def size(self):
@@ -377,17 +396,21 @@ class Joint:
         """Energy :attr:`external` stores at the two top potentials ``tops``, J."""
         return 0.5 * np.einsum("...i,ij,...j->...", tops, self.external, tops)
 
-    def over(self, towers):
-        """The same pairing over ``towers``, as where each has gained a channel branch."""
-        return _couple(tuple(towers), self.external)
+    def over(self, towers, conductance):
+        """The same pairing over ``towers``, as where each has gained a channel branch.
+
+        ``conductance`` is that between the two top nodes, an arc's, in S.
+        """
+        return _couple(tuple(towers), self.external, conductance)
 
 
-def _couple(towers, external):
+def _couple(towers, external, conductance=0.0):
     """Joint of two networks whose top nodes share the capacitance ``external``.
 
     It draws i = E dV/dt from the two top nodes. A top-node current forces every
     mode alike, so each modal row gains -i / c_m, with dV/dt solved for. A
-    tower's channel branch is on its own top node and enters dV/dt with its modes.
+    tower's channel branch is on its own top node and enters dV/dt with its modes,
+    as does the current ``conductance`` carries from one top node to the other.
     """
     first, second = towers
     cut, size, inputs = first.size, first.size + second.size, first.b.shape[-1]
@@ -402,22 +425,31 @@ def _couple(towers, external):
         modal = slice(start + net.loops + 1, start + 2 * net.loops)
         top[k, modal] = 1.0
         sink[modal, k] = -1.0 / net.capacitances[1:]
+    a += sink @ (conductance * np.array([[1.0, -1.0], [-1.0, 1.0]])) @ top
     stiffness = -top @ sink
     if np.linalg.eigvalsh(np.linalg.inv(stiffness) + external).min() <= 0.0:
         raise ValueError("the joined top nodes' stored energy is indefinite")
     current = external @ np.linalg.inv(np.eye(2) + stiffness @ external) @ top
     mix = np.eye(size) + sink @ current
-    return Joint(a=mix @ a, b=mix @ b, towers=towers, external=external)
+    return Joint(
+        a=mix @ a,
+        b=mix @ b,
+        towers=towers,
+        external=external,
+        conductance=conductance,
+    )
 
 
-def join(first, second, capacitance):
+def join(first, second, capacitance, conductance=0.0):
     """Joint state space of two networks whose top nodes share a Maxwell matrix.
 
     ``capacitance`` less the towers' own mode-1 c_m is the external branch
-    :func:`_couple` puts on the two top nodes, §3.8 of docs/design.md.
+    :func:`_couple` puts on the two top nodes, §3.8 of docs/design.md, and
+    ``conductance`` an arc from one top node to the other.
     """
     own = np.diag([net.capacitances[1] for net in (first, second)])
-    return _couple((first, second), np.asarray(capacitance, dtype=float) - own)
+    external = np.asarray(capacitance, dtype=float) - own
+    return _couple((first, second), external, conductance)
 
 
 def tune(primary_inductance, frequency, ratio=1.0):

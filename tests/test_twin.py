@@ -339,7 +339,7 @@ def test_an_identical_pair_s_sparks_are_the_lone_machine_s_on_its_branch(
     streamer = single.streamer()
     twin = pair.Twin(single, single, 0.8, polarity)
     sign = polarity[0] * polarity[1]
-    result = twin.run(200e-6, streamers=(streamer, streamer))
+    result = twin.run(200e-6, streamers=(streamer, streamer), gap=math.inf)
     reference = branch(single, sign, twin.pair.coefficient).run(
         200e-6, step=twin.step, streamer=streamer
     )
@@ -366,7 +366,7 @@ def test_higher_modes_meet_the_branch_at_the_top_node_and_not_in_mode_1(polarity
     streamer = base.streamer()
     twin = pair.Twin(base, base, 0.8, polarity)
     sign = polarity[0] * polarity[1]
-    result = twin.run(200e-6, streamers=(streamer, streamer))
+    result = twin.run(200e-6, streamers=(streamer, streamer), gap=math.inf)
     reference = branch(base, sign, twin.pair.coefficient).run(
         200e-6, step=twin.step, streamer=streamer
     )
@@ -417,7 +417,11 @@ def test_the_energy_ledger_closes_around_a_pair_and_both_its_channels(
     twin = pair.Twin(*towers, 0.8)
     models = towers[0].streamer(), towers[1].streamer(resistance=1.0e5)
     result = twin.run(
-        80e-6, step=twin.step / divisor, streamers=models, lengths=(0.05, 0.1)
+        80e-6,
+        step=twin.step / divisor,
+        streamers=models,
+        lengths=(0.05, 0.1),
+        gap=math.inf,
     )
     stored = result.energy[-1] - result.energy[0]
     residual = result.input_energy - result.dissipation - stored
@@ -426,3 +430,98 @@ def test_the_energy_ledger_closes_around_a_pair_and_both_its_channels(
         channel = own.channel_energies.sum() + own.loss[-1]
         assert channel > 0.05 * own.dissipation
         assert own.loss[-1] > 0.0 and np.ptp(own.channel) > 0.0
+
+
+@pytest.mark.parametrize("sign", [-1.0, 1.0], ids=["antiphase", "in phase"])
+def test_an_arc_between_the_tops_damps_only_what_moves_across_it(sign):
+    """In antiphase each tower is its branch capacitance beside half the arc to ground.
+
+    That is a parallel r, l and c, ringing at sqrt(omega^2 - alpha^2) under
+    alpha = 1 / (2 r c). In phase no voltage stands across the arc at all.
+    """
+    ohms = 4.0e6
+    matrix = pair.maxwell_capacitance(C_TOP, C_TOP, P12)
+    joint = join(tower(), tower(), matrix, 1.0 / ohms)
+    branch_c = C_TOP / (1.0 + sign * C_TOP * P12)
+    decay = 0.0 if sign > 0.0 else 1.0 / (ohms * branch_c)
+    omega = math.sqrt(1.0 / (L_TOP * branch_c) - decay**2)
+    result = ring(joint, (1000.0, sign * 1000.0), 40.0 / F_TOP)
+    amplitude, misfit = fit(
+        result.t, result.a.top_voltage, omega / (2.0 * math.pi), decay
+    )
+    assert misfit < 1e-9
+    assert amplitude[0] == pytest.approx(1000.0, rel=1e-9)
+    assert (result.energy[-1] < 0.5 * result.energy[0]) == (sign < 0.0)
+    assert np.abs(result.b.top_voltage - sign * result.a.top_voltage).max() < 1e-6
+
+
+def sparking(towers, polarity=(1, -1), **changes):
+    """A close pair of unlike towers with unlike, fast-cooling channels, and its run."""
+    twin = pair.Twin(*towers, 0.8, polarity)
+    models = (
+        towers[0].streamer(cooling=2.0e-5),
+        towers[1].streamer(cooling=2.0e-5, resistance=1.0e5),
+    )
+    return twin, models, twin.run(260e-6, streamers=models, **changes)
+
+
+def test_two_channels_that_span_the_gap_join_into_an_arc(towers):
+    """The run is the unjoined one until the reaches span the gap, then one conductance.
+
+    The arc carries (V_a - V_b) / R out of one top node and into the other, R
+    the two channels' resistances in series, and neither branch to ground is left.
+    """
+    twin, models, result = sparking(towers)
+    apart = sparking(towers, gap=math.inf)[2]
+    first = int(np.argmax(result.arc))
+    assert 0 < first and not apart.arc.any()
+    reach = result.length.sum(axis=1)
+    across = np.abs(result.a.top_voltage - result.b.top_voltage)
+    struck = (reach >= twin.pair.gap) & (across > models[0].gradient * reach)
+    struck &= result.length.all(axis=1)
+    assert struck[first] and not struck[:first].any()
+    assert reach[:first].max() > twin.pair.gap
+    for own, lone in ((result.a, apart.a), (result.b, apart.b)):
+        assert np.array_equal(own.x[:first], lone.x[:first])
+        assert np.array_equal(own.length[:first], lone.length[:first])
+    held = result.arc
+    ohms = models[0].resistance + models[1].resistance
+    across = (result.a.top_voltage - result.b.top_voltage)[held]
+    assert result.arc_current[held] == pytest.approx(across / ohms, rel=1e-12)
+    assert result.a.streamer_current[held] == pytest.approx(across / ohms, rel=1e-12)
+    assert result.b.streamer_current[held] == pytest.approx(-across / ohms, rel=1e-12)
+    assert not result.arc_current[~held].any()
+    assert not result.a.channel[held].any() and not result.b.channel[held].any()
+    assert np.abs(across).max() > 1e4
+
+
+@pytest.mark.parametrize("divisor,tol", [(1, 1e-4), (4, 1e-5)])
+def test_the_energy_ledger_closes_through_an_arc_striking_and_going_out(
+    towers, divisor, tol
+):
+    """Bus energy in is dissipation and storage, across the join and the arc's end.
+
+    The arc outlasts the burst until the channels cool short of the gap; the
+    branches to ground then return uncharged, and no change makes energy.
+    """
+    twin, _, result = sparking(towers, step=pair.Twin(*towers, 0.8).step / divisor)
+    stored = result.energy[-1] - result.energy[0]
+    residual = result.input_energy - result.dissipation - stored
+    assert abs(residual) < tol * result.input_energy
+    held = result.arc
+    last = len(held) - 1 - int(np.argmax(held[::-1]))
+    assert held.any() and not held[-1]
+    assert result.t[last] > twin.a.driver.interrupter.on_time
+    for own in (result.a, result.b):
+        assert np.all(np.diff(own.loss) >= 0.0)
+        assert own.network.streamer_voltage(own.x)[last + 1] == 0.0
+        assert own.channel[last + 1] > 0.0
+    heat = sum(np.diff(own.loss)[held[:-1]].sum() for own in (result.a, result.b))
+    assert heat > 0.2 * result.dissipation
+
+
+def test_towers_in_phase_never_join(single):
+    """Reaches that span the gap do not bridge it without a voltage across it."""
+    twin, _, result = sparking((single, single), polarity=(1, 1))
+    assert result.length.sum(axis=1).max() > 2.0 * twin.pair.gap
+    assert not result.arc.any()

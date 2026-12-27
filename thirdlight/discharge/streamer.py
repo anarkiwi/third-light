@@ -94,6 +94,10 @@ class Streamer:  # pylint: disable=too-many-instance-attributes
         """Channel resistance of a quantised level: one constant, at any length."""
         return self.resistance
 
+    def sustains(self, length, voltage):
+        """Whether ``voltage`` exceeds the gradient a channel of ``length`` needs."""
+        return abs(voltage) > self.gradient * length
+
     def advance(self, length, voltage, margin, dt, current=0.0):
         """Length after ``dt`` with the top voltage held, by the exact linear update.
 
@@ -107,8 +111,7 @@ class Streamer:  # pylint: disable=too-many-instance-attributes
         # pylint: disable=unused-argument
         if length <= 0.0 and margin < 1.0:
             return 0.0
-        voltage = abs(voltage)
-        if voltage > self.gradient * length:
+        if self.sustains(length, voltage):
             target = self.equilibrium(voltage)
             return target + (length - target) * math.exp(-self.rate * dt)
         return length * math.exp(-dt / self.cooling)

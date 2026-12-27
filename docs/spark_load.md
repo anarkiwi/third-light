@@ -26,7 +26,7 @@ measurements it is compared with.
 - **A constant load is the wrong shape.** The load depends far more on voltage than on
   length, and rises by orders of magnitude over some tens of kilovolts.
 - **On the DRSSTC 3 it does not explain the excess primary current.** The current passes
-  680 A at 58 to 67 us whatever the simulated spark, and at 60 us with none, because the spark
+  680 A at 58 to 60 us whatever the simulated spark, as it does with none, because the spark
   has hardly loaded the coil by then.
 - **On the microBrute it does not either.** Where the spark grows from nothing, the top
   voltage settles near 60 kV and the load at 42 kohm with 5 pF, close to the default. The
@@ -125,13 +125,13 @@ then at about 110 us:
 
 | Spark | Peak, A | 680 A at, us | Peak top voltage, kV | Lights at, kV | Load at the end | Length, m |
 |---|---|---|---|---|---|---|
-| None | 1480 | 60 | 652 | | | |
-| Default, 50 kohm and 4.9 pF/m | 826 | 89 | 540 | | | 2.15 |
-| New | 1320 | 60 | 561 | 389 | 193 kohm, 7.2 pF | 0.69 |
-| New, anticipated | 1290 | 60 | 549 | 407 | 193 kohm, 7.2 pF | 0.69 |
-| Cold | 1160 | 60 | 353 | 287 | 31 kohm, 32 pF | as given |
-| Cold, anticipated | 1180 | 67 | 322 | 307 | 32 kohm, 30 pF | as given |
-| Hot | 1470 | 58 | 257 | 168 | 28 kohm, 28 pF | as given |
+| None | 1530 | 60 | 641 | | | |
+| Default, 50 kohm and 4.9 pF/m | 888 | 74 | 562 | | | 2.19 |
+| New | 1360 | 59 | 583 | 368 | 321 kohm, 4.3 pF | 0.69 |
+| New, anticipated | 1320 | 60 | 561 | 388 | 209 kohm, 7.1 pF | 0.76 |
+| Cold | 1010 | 60 | 396 | 282 | 32 kohm, 32 pF | as given |
+| Cold, anticipated | 1090 | 60 | 367 | 302 | 31 kohm, 30 pF | as given |
+| Hot | 1570 | 58 | 229 | 168 | 23 kohm, 32 pF | as given |
 
 The microBrute with a 90 us pulse. Its limiter acts at a sense of 2.0 V:
 
@@ -147,7 +147,7 @@ The microBrute with a 90 us pulse. Its limiter acts at a sense of 2.0 V:
 
 An anticipated spark can light at more than the peak, being solved for a voltage the coil
 then does not reach. A cloud edge at 10 kV/cm or another tree moves the cold rows' peak
-currents by 5 % or less. In up to 2 of 19 half cycles on the DRSSTC 3 and 6 of 68 on the
+currents by 5 % or less. In up to 7 of 19 half cycles on the DRSSTC 3 and 6 of 68 on the
 microBrute, in the hot and cold rows only, the solve still changes by more than 2 % when it
 stops. The voltage has then just fallen through the range where the spark goes out.
 

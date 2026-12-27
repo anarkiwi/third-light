@@ -14,20 +14,19 @@ the lead inductance and the loop resistance, and nothing is set from the high-po
 
 ## Summary
 
-- **Cold resonances agree.** The secondary comes out within 0.1 % bare and 2.1 % with its
-  two toroids, where the main toroid alone gave 1.2 %. With the leads set at one primary tap,
-  the three others are within 0.2 to 3.4 %.
+- **Cold resonances agree.** The secondary comes out within 0.1 % bare and 1.2 % with its
+  toroid. With the leads set at one primary tap, the three others are within 0.2 to 3.4 %.
 - **The scope trace agrees in shape,** to 2 % of its peak, if the secondary was not loading
   the primary when it was taken. A loop resistance of 0.07 ohm gives the best match.
-- **The 57 V current does not.** The model peaks at 79 A where 59 A was measured, though
+- **The 57 V current does not.** The model peaks at 78 A where 59 A was measured, though
   after the same 3.5 cycles.
 - **At high power the primary current is too high.** The model reaches the 680 A limit at
-  82 us. The coil did so only now and then, at about 110 us.
-- **No single change to the primary circuit explains all of it.** A drive 24 % weaker comes
-  nearest the timing and has no known cause. Published currents that read 25 % low would leave
-  the 150 V run 8 % short of a limit the coil always reached.
-- **Arc length** is 2.0 to 2.2 m without the limiter, against 1.8 to over 2.1 m published. With
-  it the early trips cut the model's arc to 1.5 to 1.9 m.
+  67 us. The coil did so only now and then, at about 110 us.
+- **No single change to the primary circuit explains all of it.** The best fit is that the
+  published currents read about 24 % low. That is an inference, and the published mains power
+  counts against it.
+- **Arc length** is 2.0 to 2.3 m without the limiter, against 1.8 to over 2.1 m published. With
+  it the early trips cut the model's arc to 1.5 to 1.7 m.
 
 ## Inputs
 
@@ -36,7 +35,7 @@ the lead inductance and the loop resistance, and nothing is set from the high-po
 | Secondary | 1850 turns of 0.35 mm wire, 27.5 in on a 6.3 in former | published |
 | Primary | 1/4 in tube at 12 mm, turn 5 at a radius of 6.62 in | published |
 | Main toroid | 28.5 in x 6 in | published, read as overall diameter by tube |
-| Second toroid | 12.6 in x 2 in, just above the winding | published; taken as resting on the winding's end |
+| Second toroid | 12.6 in x 2 in, just above the winding | published without its height, so left out of the model; see below |
 | Tank capacitor | ten 3.75 uF in series, 375 nF | published, but see below |
 | Bus | two 4700 uF in series | published |
 | Current transformer | 1023:1 | published |
@@ -53,14 +52,13 @@ the lead inductance and the loop resistance, and nothing is set from the high-po
 | Secondary, kHz | Measured | Model |
 |---|---|---|
 | Bare | 143.3 | 143.4 |
-| With the main toroid alone | | 78.9 |
-| With both toroids | 79.9 | 78.3 |
+| With toroids | 79.9 | 78.9 |
 
-The second toroid lowers the model by 0.9 %, away from the measurement: 1.2 % under it with
-the main toroid alone and 2.1 % with both. Its height is not published. Standing 4 cm higher it
-gives back 0.3 %, and twice the sections and three times the top-load rings give back 0.2 %.
+The second toroid is left out because its height is not published. Resting on the winding's end
+it takes the model from 78.9 to 78.3 kHz, further from the 79.9 measured, and standing 4 cm
+higher gives back 0.3 %.
 
-The coupling at turn 5.41 is 0.157, where the builder's JavaTC run gave 0.148.
+The coupling at turn 5.41 is 0.158, where the builder's JavaTC run gave 0.148.
 
 | Primary tap | Measured, kHz | 375 nF, 1.32 uH leads | 417 nF, no leads |
 |---|---|---|---|
@@ -84,7 +82,7 @@ tuned secondary does not do that: it hands its energy over and the current dips.
 | Half cycle | 1 | 3 | 5 | 7 | 9 | 11 | 13 | 14 | 16 | 18 | 20 | 22 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Model, secondary out of reach, A | 9 | 42 | 74 | 104 | 133 | 160 | 186 | 198 | 160 | 118 | 77 | 37 |
-| Model, secondary in place, A | 9 | 40 | 61 | 69 | 62 | 44 | 64 | 79 | 74 | 60 | 37 | 10 |
+| Model, secondary in place, A | 9 | 40 | 61 | 68 | 61 | 51 | 86 | 97 | 80 | 59 | 34 | 9 |
 
 So the trace was taken with the secondary absent, ungrounded or otherwise not loading,
 although the page does not say so. Read that way it gives the loss in the primary loop.
@@ -101,7 +99,7 @@ capacitors and the bridge, none of which the page describes well enough to compu
 ## The 57 V test
 
 The builder measured 59 A peak after about 3.5 cycles at 57 V. The model with its secondary in
-place peaks after 3.5 cycles too, which is where the energy has crossed over, but at 79 A.
+place peaks after 3.5 cycles too, which is where the energy has crossed over, but at 78 A.
 How the 59 A was measured, and its accuracy, are not published.
 
 ## High power
@@ -110,16 +108,16 @@ The limited rows trip at the published setting. Power is drawn from the bus.
 
 | Run | Limit, A | Peak, A | Trip, us | Power, W | Arc, m | Published |
 |---|---|---|---|---|---|---|
-| 150 V rms, 135 us, 250 Hz | none | 826 | | 4088 | 2.24 | 1.78 m, 2250 VA |
-| | 680 | 700 | 82 | 1938 | 1.87 | trips now and then at 110 us, always at 135 us |
-| 185 V rms, 70 us, 225 Hz | none | 731 | | 2004 | 1.98 | over 1.8 m |
-| | 700 | 715 | 38 | 1047 | 1.51 | |
-| 625 V bus, 70 us, 235 Hz | none | 1008 | | 2821 | 2.17 | over 2.1 m |
-| | 842 | 867 | 46 | 1394 | 1.65 | |
+| 150 V rms, 135 us, 250 Hz | none | 888 | | 4350 | 2.31 | 1.78 m, 2250 VA |
+| | 680 | 700 | 67 | 1388 | 1.69 | trips now and then at 110 us, always at 135 us |
+| 185 V rms, 70 us, 225 Hz | none | 771 | | 1930 | 1.96 | over 1.8 m |
+| | 700 | 721 | 38 | 986 | 1.48 | |
+| 625 V bus, 70 us, 235 Hz | none | 1066 | | 2699 | 2.13 | over 2.1 m |
+| | 842 | 879 | 46 | 1308 | 1.62 | |
 
 The model's current rises too fast by roughly the factor seen at 57 V, where there is no
 arc, so one cause could explain both. The coil makes its 1.78 m at or under 680 A and the
-model makes 1.87 m. The published 2250 VA was read at a
+model makes 1.69 m. The published 2250 VA was read at a
 pulse rate given only as below 300 Hz, and a rectifier's volt-amperes exceed its watts, so
 it is a loose check on power.
 
@@ -136,13 +134,13 @@ rectifier of [design.md](design.md) 3.2b, a doubler on a 60 Hz supply, the settl
 
 | Source resistance, ohm | Power, W | Apparent power, VA | Power factor | Mains current, A rms | Bus, V |
 |---|---|---|---|---|---|
-| 0.25 | 2263 | 3909 | 0.58 | 19.5 | 525 to 543 |
-| 0.5 | 2153 | 3353 | 0.64 | 16.8 | 510 to 528 |
-| 1.0 | 1985 | 2806 | 0.71 | 14.0 | 489 to 504 |
+| 0.25 | 2186 | 3798 | 0.58 | 19.0 | 526 to 543 |
+| 0.5 | 2079 | 3256 | 0.64 | 16.3 | 512 to 528 |
+| 1.0 | 1916 | 2723 | 0.70 | 13.6 | 490 to 505 |
 | Published | | about 2400 | | | |
 
 The supply's resistance is not published and neither is its frequency. Over the range tried the
-model draws 17 to 63 % more volt-amperes than the coil did, and the bus stands 4 to 14 % under
+model draws 13 to 58 % more volt-amperes than the coil did, and the bus stands 4 to 13 % under
 the 566 V an unloaded doubler would hold, which the stiff bus of the tables above does not show.
 A supply with leakage inductance would draw fewer volt-amperes for the same watts. The excess is
 in the same direction as the primary current's.
@@ -154,42 +152,38 @@ in the same direction as the primary current's.
 the other rows. The high-power runs have no limiter and are the sixth of a train of bursts, so
 the arc and the bus have settled.
 
-| | Published | As modelled | Drive x 0.76 | Switching 2.1 us late | 0.43 ohm loop | Tank impedance x 1.6 | Primary 4.5 cm up | Currents read x 0.75 |
+| | Published | As modelled | Drive x 0.77 | Switching 2.2 us late | 0.42 ohm loop | Tank impedance x 1.6 | Primary 4.2 cm up | Currents read x 0.76 |
 |---|---|---|---|---|---|---|---|---|
-| Trace misfit, % of peak | | 2 | 2 | 21 | 23 | 3 | 2 | 2 |
-| Scope frequency, turn 5.5, kHz | 70.8 | 70.7 | 70.7 | 64.6 | 70.7 | 71.1 | 70.7 | 70.7 |
+| Trace misfit, % of peak | | 2 | 2 | 22 | 23 | 3 | 2 | 2 |
+| Scope frequency, turn 5.5, kHz | 70.8 | 70.7 | 70.7 | 64.4 | 70.7 | 71.1 | 70.7 | 70.7 |
 | Turn 5, kHz | 78.9 | 76.6 | 76.6 | 76.6 | 76.6 | 74.7 | 76.6 | 76.6 |
 | Turn 5.92, kHz | 64.0 | 66.2 | 66.2 | 66.2 | 66.2 | 68.1 | 66.2 | 66.2 |
-| 150 V rms: 680 A at, us | about 110 | 90 | 97 | 73 | 105 | peaks at 590 A | 76 | peaks at 626 A |
-| 185 V rms, 70 us: peak, A | | 725 | 571 | 795 | 558 | 620 | 665 | 543 |
-| 625 V bus, 70 us: peak, A | limit 842 | 996 | 807 | 989 | 786 | 764 | 889 | 746 |
-| 200 V rms, 70 us, 225 Hz: power, W | about 2400 VA | 2462 | 1168 | 862 | 2127 | 1694 | 1378 | 2462 |
+| 150 V rms: 680 A at, us | about 110 | 81 | 89 | 73 | 97 | peaks at 677 A | 75 | peaks at 673 A |
+| 185 V rms, 70 us: peak, A | | 761 | 618 | 803 | 604 | 639 | 725 | 575 |
+| 625 V bus, 70 us: peak, A | limit 842 | 1055 | 860 | 996 | 834 | 790 | 959 | 798 |
+| 200 V rms, 70 us, 225 Hz: power, W | about 2400 VA | 2382 | 1138 | 796 | 2118 | 1603 | 1426 | 2382 |
 
 | Explanation | Verdict | Reason |
 |---|---|---|
 | Late switching | ruled out | the scope pictures show another frequency and shape |
 | More loop loss | ruled out | the scope trace shows another shape |
-| Tank impedance | unlikely | needs about 235 nF where the ten capacitors make 375 nF, doubles the error in the spacing of the taps, and the builder's own current estimate implies the model's 13 uH |
-| Primary height | unlikely | needs a coupling a third above the model's, which is already over the 0.148 the builder calculated, the photograph shows the primary level with the winding's end to about 1 cm, and the current still rises too early |
-| Weaker drive | nearest the timing | fits the pictures and passes 680 A at 97 us, but the 625 V run then stops short of its limit; the same share is lost at 57 V and 425 V, so it is no fixed drop in the switches, and no cause is known |
-| Currents that read low | possible in part | see below |
+| Tank impedance | unlikely | needs 236 nF where the ten capacitors make 375 nF, doubles the error in the spacing of the taps, and the builder's own current estimate implies the model's 13 uH |
+| Primary height | unlikely | needs a coupling near 0.21 where the builder calculated 0.148, the photograph shows the primary level with the winding's end to about 1 cm, and the current still rises too early |
+| Weaker drive | possible | fits the pictures and the 625 V run but passes 680 A at 89 us; the same share is lost at 57 V and 425 V, so it is no fixed drop in the switches, and no cause is known |
+| Currents that read low | fits the timing best | see below |
 
-If the published currents read low by all of the 57 V excess, the 150 V run peaks at a reading
-of 626 A, 8 % short of a limit the coil tripped now and then at 110 us and always at 135 us. The
-limiter and the 57 V reading would share the error, as they would from a current transformer and
-its burden, so a smaller error of that kind is not excluded. Against it, the model draws 2462 W
-from a stiff bus where 2400 VA was published, and 2000 to 2300 W at 2800 to 3900 VA through a
-rectifier, [above](#at-the-wall); the arc at 150 V comes out
-longer than published too. Each change was tried alone, so several smaller errors together are
-possible.
-
-With the main toroid alone the model's secondary sat 0.9 % higher and the same study read
-differently: 680 A at 81 us as modelled, and currents reading 24 % low peaked within 1 % of the
-limit. The verdicts above therefore rest on a top-load capacitance known to about that much.
+If the published currents read low, the 150 V run reads 648 A at 108 us and peaks at 673 A at
+123 us, within 1 % of a limit the coil tripped now and then at 110 us and always at 135 us. The
+limiter and the 57 V reading would have to share the error, as they would from a current
+transformer and its burden. Against it, 2382 W from 2400 VA needs a power factor near one, which
+a rectifier into capacitors does not have: through one the model draws 2700 to 3800 VA,
+[above](#at-the-wall). The arc at 150 V comes out longer than published as well.
+Each change was tried alone, so several smaller errors together are possible too.
 
 ## What would settle it
 
-The current transformers' burden, or one burst read by them and by a second probe, tests the
+The second toroid's height would put the published top load into the model. The current
+transformers' burden, or one burst read by them and by a second probe, tests the
 likeliest explanation directly. After that: the primary current with the secondary in place, at a
 known scale; whether the published trace was taken without the secondary; the coupling, from the
 split between the two resonances; the tank's measured capacitance; and the current into the arc

@@ -76,7 +76,7 @@ out = batched.run(packed, 200e-6)                # no Python in the interval loo
 out.peak_current, out.input_energy, out.trip     # per design
 batched.run(packed, 200e-6, x0=out.state)        # the next pulse, from where that one ended
 
-packed = batched.pack(machines, streamers=[m.streamer() for m in machines])
+packed = batched.pack(machines, streamers=[m.streamer() for m in machines])  # reach= to override
 batched.run(packed, 200e-6).peak_length          # with an arc on each
 batched.run(packed, 200e-6, record=True).results # each a Result, as simulate returns
 ```

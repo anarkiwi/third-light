@@ -387,9 +387,16 @@ gateburner, since no one spelling types on both targets.
 
 The batched stepper carries the scalar channel of §3.4. The channel's capacitance is
 already quantised into levels, and a level moves one row of the state matrix, so
-packing diagonalises every switch state at every level up to a stated reach and the
+packing diagonalises every switch state at every level up to a reach and the
 kernel only changes which set it indexes. A run whose spark passes the reach is
-refused. The basis is therefore larger by the level count, which is logarithmic in the
+refused. Left unstated, the reach is the longest any of the designs can grow: the channel's
+equilibrium length at `Machine.voltage_ceiling`. A bridge of gain g on a bus V puts in at most
+gV|i_p|, and the primary current holds at least ½ L_s i_p² with L_s the primary's leakage
+inductance, so a burst of on time T from rest stores under (gVT)²/2L_s; all of it on the modal
+capacitances in phase is √(2E Σ 1/c_m) at the top. The bound holds for one burst from rest and
+is several times what a coil reaches, which costs levels and never a refused run.
+
+The basis is therefore larger by the level count, which is logarithmic in the
 reach over the immaterial length and inverse in the level tolerance: hundreds of
 levels, so an arc batch is chunked to far fewer designs than the figure above.
 
@@ -1326,6 +1333,8 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Former's share, slope | the share against ε_r v (∂C/∂ε_r) v by central difference of the whole ladder | 1e-6 rel |
 | Former's share, mesh | a tube standing off its winding at 96 and 384 bands | 5e-3 rel |
 | Former loss | the modal damping against tan δ times the share over ω c_m | 1e-12 rel |
+| Voltage ceiling | the peak top voltage of the example machines' bursts against `voltage_ceiling`, and its scaling in bus and on time | below it; linear in each |
+| Packed reach | the default against the longest design's equilibrium at its ceiling, an explicit one, and a machine with no interrupter | equal; overrides; the constant |
 | Propagator Φ_σ(t), Γ_σ(t) | `scipy.linalg.expm` of the augmented matrix | 1e-12 rel |
 | Energy conservation | lossless circuit, float32 stepping | 1e-4 over 10^6 steps |
 | Foster step response | its own closed form Zth(t) = sum R (1 - exp(-t/tau)) | 1e-12 rel |
@@ -1543,7 +1552,9 @@ Each item is listed here and nowhere else in this roadmap.
   `calibration.fit` step one design at a time.
 - **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch
   is not split to fit memory.
-- **Packing** diagonalises on the host and dominates a short arc run.
+- **Packing** diagonalises on the host and dominates a short arc run. Its default reach bounds
+  one burst from rest; a train that pumps the secondary from burst to burst can pass it, and is
+  then refused and wants an explicit `reach`.
 - **Designs of unlike shape** are refused by the batch, not grouped.
 - **Grown channels.** The absolute fractal dimension, §3.4c, needs clusters an order of magnitude
   larger than a 60 s test and §3.4e's exponent rides on it. A bang reaches 106 to 189 segments on

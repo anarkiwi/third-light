@@ -12,6 +12,7 @@ from numba import cuda
 from gateburner.kernels import device, sources
 from thirdlight.circuit import with_streamer
 from thirdlight.control import Driver, Interrupter, PhaseLead
+from thirdlight.discharge import calibration
 from thirdlight.machine import Machine
 from thirdlight.solver import batched, kernels, simulate
 from thirdlight.solver.batched import (  # pylint: disable=protected-access
@@ -253,6 +254,42 @@ def test_a_spark_past_the_packed_reach_is_refused():
     packed = batched.pack([item], streamers=[arc(item)], reach=1e-4)
     with pytest.raises(ValueError, match=r"designs \[0\] outgrew the reach"):
         batched.run(packed, TINY * STEP)
+
+
+def test_the_reach_is_sized_from_the_longest_burst_a_design_can_grow():
+    """Left out, the reach is each channel's equilibrium at its machine's voltage ceiling."""
+    gated = machine(driver={"interrupter": burst(60, 100)})
+    harder = machine(driver={"interrupter": burst(60, 100), "bus": 680.0})
+    models = [arc(gated), arc(harder)]
+    longest = models[1].equilibrium(harder.voltage_ceiling)
+    assert longest > models[0].equilibrium(gated.voltage_ceiling)
+    packed = batched.pack([gated, harder], streamers=models)
+    assert packed.levels.shape[0] == 1 + models[1].level(longest)
+    out = batched.run(packed, 100 * STEP)
+    assert 0.0 < out.peak_length.max() < longest
+    free = machine()
+    assert free.voltage_ceiling == math.inf
+    constant = batched.pack([free], streamers=[arc(free)])
+    assert constant.levels.shape[0] == 1 + arc(free).level(batched.REACH)
+    explicit = batched.pack([gated], streamers=models[:1], reach=0.5 * longest)
+    assert explicit.levels.shape[0] == 1 + models[0].level(0.5 * longest)
+
+
+@pytest.mark.parametrize("name", ["drsstc", "drsstc3", "microbrute"])
+def test_no_burst_passes_its_machine_s_voltage_ceiling(name):
+    """The published examples, unloaded, against the energy a bridge can put in.
+
+    The ceiling goes as the bus and as the on time, both squared in the energy.
+    """
+    item = Machine.from_yaml(f"examples/{name}.yaml")
+    gate = item.driver.interrupter
+    peak = np.abs(calibration.burst(item, None).top_voltage).max()
+    assert 1e3 < peak < item.voltage_ceiling
+    doubled = replace(item, driver=replace(item.driver, bus=2.0 * item.driver.bus))
+    assert doubled.voltage_ceiling == pytest.approx(2.0 * item.voltage_ceiling)
+    longer = replace(gate, on_time=2.0 * gate.on_time)
+    stretched = replace(item, driver=replace(item.driver, interrupter=longer))
+    assert stretched.voltage_ceiling == pytest.approx(2.0 * item.voltage_ceiling)
 
 
 def test_a_run_keeps_no_history_unless_asked():

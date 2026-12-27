@@ -129,11 +129,17 @@ def surface_field(rings, charges):
     return np.asarray(charges) / (epsilon_0 * rings.area)
 
 
-def unit_potential_charges(rings, ground_plane=True, dielectric=None):
-    """Ring charges with every ring held at unit potential, in C/V."""
+def unit_potential_charges(rings, ground_plane=True, dielectric=None, grounded=None):
+    """Ring charges with every ring held at unit potential, in C/V.
+
+    ``grounded`` rings are solved with them at zero potential; their induced
+    charges are not returned.
+    """
     xp = array_namespace()
-    p = potential_matrix(rings, ground_plane, dielectric)
-    return asnumpy(_cho_solve(p, xp.ones(p.shape[0])))
+    every = rings if grounded is None else Rings.concat(rings, grounded)
+    p = potential_matrix(every, ground_plane, dielectric)
+    held = (xp.arange(p.shape[0]) < len(rings)).astype(p.dtype)
+    return asnumpy(_cho_solve(p, held))[: len(rings)]
 
 
 @lru_cache(maxsize=None)
@@ -167,12 +173,15 @@ def field_correction(part, sections):
     return np.ones(sections)
 
 
-def lumped_capacitance(rings, ground_plane=True, dielectric=None):
+def lumped_capacitance(rings, ground_plane=True, dielectric=None, grounded=None):
     """Total charge on a ring set held at unit potential: its lumped capacitance."""
-    return float(unit_potential_charges(rings, ground_plane, dielectric).sum())
+    charges = unit_potential_charges(rings, ground_plane, dielectric, grounded)
+    return float(charges.sum())
 
 
 def resonator_capacitance(design):
     """Lumped capacitance at the base of a grounded secondary with its top load."""
     rings = Rings.concat(design.secondary_rings(), design.top_load_rings())
-    return lumped_capacitance(rings, design.ground_plane, design.dielectric())
+    return design.top_capacitance + lumped_capacitance(
+        rings, design.ground_plane, design.dielectric(), design.grounded_rings()
+    )

@@ -21,8 +21,9 @@ class Ladder:
     """Reduced ladder: section inductance, node capacitance and node heights.
 
     ``charge`` is the ring charge per unit node potential, the unreduced factor
-    of C = T.T (C_rings T); the last ``top`` of its rows are the top load and
-    breakout point, whose surface field drives the discharge models.
+    of C = T.T (C_rings T). Its last ``grounded`` rows are conductors held at
+    ground and the ``top`` before them the top load and breakout point, whose
+    surface field drives the discharge models.
     """
 
     L: np.ndarray
@@ -31,6 +32,7 @@ class Ladder:
     rings: Rings | None = None
     charge: np.ndarray | None = None
     top: int = 0
+    grounded: int = 0
 
     def __len__(self):
         return len(self.z)
@@ -42,7 +44,8 @@ class Ladder:
         The top load and breakout point where there are any, else the last turn
         of the winding, which is then what the top node presents to the air.
         """
-        return slice(len(self.rings) - (self.top or 1), None)
+        end = len(self.rings) - self.grounded
+        return slice(end - (self.top or 1), end)
 
 
 @dataclass(frozen=True)
@@ -70,15 +73,16 @@ def incidence_matrix(sections):
     return np.eye(sections) - np.eye(sections, k=1)
 
 
-def node_map(groups, top_rings):
+def node_map(groups, top_rings, grounded=0):
     """0/1 map T from node to ring potentials, v_rings = T v_nodes.
 
     Secondary ring j belongs to node ``groups[j]``; every top-load ring belongs
-    to the top node, which is also the last secondary section.
+    to the top node, which is also the last secondary section. ``grounded``
+    rings after them belong to no node and stay at zero.
     """
     sections = int(groups[-1]) + 1
     rows = np.concatenate([groups, np.full(top_rings, sections - 1, dtype=int)])
-    node = np.zeros((rows.size, sections))
+    node = np.zeros((rows.size + grounded, sections))
     node[np.arange(rows.size), rows] = 1.0
     return node
 
@@ -89,25 +93,29 @@ def ladder(design, sections=None):
     Series turns share a current, so L is a block sum; rings tied to one node
     share a potential, so C is merged as T.T C T. The merge is exact for the top
     load, one conductor already, and converges for the secondary as N rises.
+    Grounded conductors are rings of the same solve at zero potential.
     """
     sections = design.sections if sections is None else sections
     turns = design.secondary.discretise()
-    top = design.top_load_rings()
+    top, held = design.top_load_rings(), design.grounded_rings()
     groups = inductance.turn_groups(len(turns), sections)
     xp = array_namespace()
-    node = xp.asarray(node_map(groups, len(top)))
-    rings = Rings.concat(turns, top)
+    node = xp.asarray(node_map(groups, len(top), len(held)))
+    rings = Rings.concat(turns, top, held)
     charge = (
         capacitance.capacitance_matrix(rings, design.ground_plane, design.dielectric())
         @ node
     )
+    merged = asnumpy(node.T @ charge)
+    merged[-1, -1] += design.top_capacitance
     return Ladder(
         L=inductance.reduce_sections(inductance.inductance_matrix(turns), groups),
-        C=asnumpy(node.T @ charge),
+        C=merged,
         z=np.bincount(groups, weights=turns.z) / np.bincount(groups),
         rings=rings,
         charge=asnumpy(charge),
         top=len(top),
+        grounded=len(held),
     )
 
 

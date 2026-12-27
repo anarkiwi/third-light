@@ -58,7 +58,7 @@ detailed plasma chemistry.
    self-inductance of a finite-width ring. K, E via AGM in a Numba CUDA
    kernel; O(N²) elements per design, batched over designs on a 2D grid.
 3. P matrix: ring-charge potential coefficients (elliptic integral K), image
-   rings for the ground plane, optional grounded strike ring. A dielectric former
+   rings for the ground plane, optional grounded structure (§3.1c). A dielectric former
    enters as bound band charges b on its boundary, satisfying
    sigma_b = 2 eps0 lam E_n with lam = (eps_r - 1)/(eps_r + 1) and E_n the
    principal-value normal field of every charge; eliminating b leaves
@@ -152,6 +152,20 @@ channel of §3.4c roots on the rim of the outermost part where there is no point
 
 Everything stays axisymmetric: a cage of straight bars, a spiral, or a point to one side is
 not this.
+
+### 3.1c Grounded structure and a lumped top capacitance
+
+The charge solve held two potentials, the winding's and zero on the ground plane. A conductor
+held at ground near the coil is a third kind of ring: it joins the potential matrix with the
+rest and its row of the node map is empty, so C = T^T P^-1 T carries the charge it draws from
+the winding and the top load and nothing else changes. `grounded` lists such parts, the parts of
+§3.1b, and `ground_primary` adds the primary's own turns, which sit at the bridge's potential
+and so at ground beside the secondary's. Both are off unless asked for, and off is the design
+as it was, bit for bit. The breakout field is read from the electrode's own rows, and a
+grounded part's field is not tested: a strike rail that breaks out is not modelled.
+
+`top_capacitance` is added to the top node's own entry of C, for a load the geometry does not
+describe. It shifts the modes and holds no surface, so it carries no field.
 
 ### 3.2 Time domain: piecewise-LTI exponential integrator
 
@@ -1218,6 +1232,12 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Thin ring field | `wire_field` of one ring against a toroid of 1024 bands, r/a from 0.005 to 0.02 | 4 (r/a)² |
 | Grid enhancement | a cage's outward wire against 1 + s/(2πr) of the field of the toroid it screens | first order in the spacing; 1 % at 128 wires |
 | Rim breakout | a ring standing off a toroid against the toroid alone | breaks out on the ring, at under half the top voltage |
+| Grounded shell | a sphere at 1 V inside a grounded one against 4πε0 ab/(b − a), sections doubled and extrapolated | first order; 1e-3 rel |
+| Induced charge | the charge a closed grounded shell takes against the charge it encloses, and the reduced solve against the whole one | equal and opposite to 1e-3; 1e-10 rel |
+| Far grounded ring | the ladder's C with a grounded ring carried away, against none | falling with distance; under 1e-9 rel at the far end |
+| Grounded Maxwell matrix | C with a grounded rail and with the primary grounded | positive definite; the gain over none positive semidefinite |
+| Grounding left off | the design with the options at their defaults against the design without them | bit for bit |
+| Lumped top capacitance | a mode's shift against half the added share of its energy, and the heavy limit | first order; the top node pinned |
 | Propagator Φ_σ(t), Γ_σ(t) | `scipy.linalg.expm` of the augmented matrix | 1e-12 rel |
 | Energy conservation | lossless circuit, float32 stepping | 1e-4 over 10^6 steps |
 | Foster step response | its own closed form Zth(t) = sum R (1 - exp(-t/tau)) | 1e-12 rel |
@@ -1392,6 +1412,10 @@ black, pylint; the ngspice executable for circuit cross-checks.
    breakout ring at the rim is a part like any other. The DRSSTC 3's second
    toroid is back in its example, which moves the model away from the measured
    resonance, [drsstc3.md](drsstc3.md).
+11. Grounded structure and a lumped top capacitance. Done; §3.1c. Conductors
+   held at ground enter the charge solve as rings with no node, the primary's
+   turns among them on request, and a capacitance the geometry does not
+   describe is added at the top node. All of it is off by default.
 
 ### 7.1 Open
 
@@ -1403,6 +1427,8 @@ Each item is listed here and nowhere else in this roadmap.
 - **Electrodes off the axis.** §3.1b's parts are rings about the axis. A point to one side, a cage
   of straight bars and a spiral are not, and a cage wire's field is the thin-wire limit, good
   while the wire is thin beside its spacing and its ring.
+- **Grounded parts.** §3.1c's carry charge and no breakout test, so a strike rail that sparks
+  first is not modelled, and they are rings about the axis like every other part.
 - **Sweeps on the batch.** `batch.performance`, `batch.spark`, `calibration.sweep` and
   `calibration.fit` step one design at a time.
 - **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch

@@ -22,7 +22,7 @@ from thirdlight.geometry import Design
 from thirdlight.secondary import resonance, coupling
 from thirdlight.em.losses import quality_factor
 
-design = Design.from_yaml("examples/sstc.yaml")   # top_load: one part or a list, schema.md
+design = Design.from_yaml("examples/sstc.yaml")   # top_load parts and grounded ones: schema.md
 modes = resonance(design, modes=4)
 modes.f              # resonant frequencies, Hz
 modes.v              # modal voltage profiles over modes.z

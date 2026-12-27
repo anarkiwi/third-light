@@ -13,22 +13,21 @@ import yaml
 
 from thirdlight.geometry import Cage, Sphere, Toroid
 
-_KINDS = {Toroid: "toroid", Cage: "cage"}
-_TAGGED = {"top_load": {Sphere: "sphere"}}
+_KINDS = {Toroid: "toroid", Sphere: "sphere", Cage: "cage"}
 
 
 def _emit(name, value):
-    """One field's value: dataclasses recursed, discriminated fields tagged.
+    """One field's value: dataclasses recursed, electrode parts tagged.
 
-    An electrode part carries its ``kind``, but for a sphere as
-    ``Design.breakout``, which is what a mapping without one loads as. A top
-    load of several parts is a list of them.
+    A part carries its ``kind``, but for a sphere as ``Design.breakout``, which
+    is what a mapping without one loads as. Several parts are a list of them.
     """
     if isinstance(value, tuple) and value and is_dataclass(value[0]):
         return [_emit(name, part) for part in value]
     if not is_dataclass(value):
         return value.item() if isinstance(value, np.generic) else value
-    kind = {**_KINDS, **_TAGGED.get(name, {})}.get(type(value))
+    point = name == "breakout" and isinstance(value, Sphere)
+    kind = None if point else _KINDS.get(type(value))
     body = to_dict(value)
     return body if kind is None else {"kind": kind, **body}
 

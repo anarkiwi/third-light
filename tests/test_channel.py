@@ -256,14 +256,14 @@ def test_levels_rise_with_the_tree_and_the_stage_cache_is_revisited():
     machine = small()
     model = channel(machine, cooling=1.0e-5)
     state = model.initial(0.0)
-    seam = _Channel(machine.network, machine.step, model, state)
+    seam = _Channel(machine.network, machine.step, (model,), (state,))
     levels = []
     for _ in range(5):
         model.advance(state, 3.0e5, 1.0, model.growth.step / (model.velocity * 3.0e5))
         seam.retune(np.zeros(seam.network.size))
         levels.append(model.level(state))
-        assert seam.capacitance == model.capacitance_at(levels[-1])
-        assert seam.resistance == model.resistance_at(levels[-1])
+        assert seam.capacitance == [model.capacitance_at(levels[-1])]
+        assert seam.resistance == [model.resistance_at(levels[-1])]
     assert levels == sorted(levels)
     assert levels[-1] > levels[0]
     assert model.capacitance_at(levels[-1]) > model.capacitance_at(levels[0])
@@ -271,7 +271,7 @@ def test_levels_rise_with_the_tree_and_the_stage_cache_is_revisited():
     for _ in range(6):
         model.advance(state, 0.0, 0.0, 3.0e-6)
         seam.retune(np.zeros(seam.network.size))
-        assert seam.level in seen
+        assert seam.levels[0] in seen
     assert model.level(state) < levels[-1]
     assert len(seam.stages) == built
 

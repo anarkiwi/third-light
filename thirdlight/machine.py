@@ -253,7 +253,7 @@ class Machine:  # pylint: disable=too-many-instance-attributes
                 tank,
                 bridge,
                 bus,
-                0.0 if design.former is None else design.former.loss_tangent,
+                losses.former_loss(design, rungs, eigen),
             ),
         )
 

@@ -50,6 +50,7 @@ vectorize = true
 
 [tool.pysayme.allow]
 "thirdlight/solver/kernels.py:wright_omega -> scipy.special:wrightomega" = "a scalar kernel compiled for the CPU and the GPU, where scipy.special cannot be called; tests/test_kernels.py holds it to scipy's value"
+"thirdlight/solver/kernels.py:advance -> thirdlight/solver/kernels.py:value" = "deliberate copy in the stepper's innermost loops: a shared kernel handed the arrays is not inlined, and one handed scalars and the series is inlined with a reference count on the series per component, either of which slows the stepper"
 "thirdlight/discharge/dbm.py:_filament -> thirdlight/discharge/filament.py:filament_potential" = "the array form of the scalar kernel: filament_potential is compiled per element pair on math.log, _filament evaluates the same closed form over (points, segments) arrays"
 "thirdlight/em/capacitance.py:_assemble -> thirdlight/em/inductance.py:_assemble" = "false positive, score 0.59: the two share only the symmetric prange fill; one fills potential coefficients with image terms, the other turn-weighted mutual inductances"
 "thirdlight/discharge/filament.py:_assemble_mixed -> thirdlight/discharge/filament.py:_assemble" = "false positive, score 0.71: the two share only the ground-image subtraction around different kernels, ring-to-segment and segment-to-segment"

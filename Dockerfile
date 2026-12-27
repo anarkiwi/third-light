@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir --no-deps -e .
 ENV THIRDLIGHT_BACKEND=cpu
 # First pass compiled, for numerics and timing; second interpreted, so coverage
 # can trace inside njit kernels.
-CMD ["sh", "-c", "pytest && NUMBA_DISABLE_JIT=1 pytest --cov=thirdlight \
+CMD ["sh", "-c", "pytest -p no:pysayme && NUMBA_DISABLE_JIT=1 pytest -p no:pysayme --cov=thirdlight \
     --cov-report=term-missing --cov-fail-under=85"]
 
 # Circuit comparison against ngspice; the build fails without the simulator, since the
@@ -32,7 +32,7 @@ CMD ["pytest", "tests/test_spice.py"]
 FROM deps AS lint
 COPY . /src
 RUN pip install --no-cache-dir --no-deps -e .
-CMD ["sh", "-c", "black --check --diff . && pylint thirdlight && pylint --disable=missing-function-docstring tests examples/*.py"]
+CMD ["sh", "-c", "black --check --diff . && pylint thirdlight && pylint --disable=missing-function-docstring tests examples/*.py && pysayme check --behaviour"]
 
 # CUDA layer, exercised by a self-hosted runner or manual dispatch.
 FROM nvidia/cuda:12.6.3-runtime-ubuntu24.04 AS cuda
@@ -47,4 +47,4 @@ RUN mkdir -p thirdlight && touch thirdlight/__init__.py \
 COPY . /src
 RUN pip install --no-cache-dir --no-deps -e .
 ENV THIRDLIGHT_BACKEND=cuda MPLCONFIGDIR=/tmp/matplotlib
-CMD ["pytest"]
+CMD ["pytest", "-p", "no:pysayme"]

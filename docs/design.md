@@ -1002,7 +1002,24 @@ the higher modes as they were. Far apart each tower grows the channel it grows
 alone to first order in the step and not to rounding, a channel growing on the
 top voltage held over an interval and a pair's intervals being cut by either
 tower's events. A tower's breakout margin is its own electrode's and does not
-see its neighbour, and each channel goes to ground: none joins the two.
+see its neighbour.
+
+Two channels that between them span the air gap are one arc. The lengths are
+scalars and are taken to point at each other, so the channels join where they
+sum to `Pair.gap` while the voltage between the tops exceeds what each channel's
+gradient needs over its own share of that reach; towers in phase have no such
+voltage and never join. The two branches to ground are then replaced by one
+conductance between the top nodes, the two channels' resistances in series, so
+the arc carries (V_a - V_b) / (R_a + R_b). It stays, whatever the voltage does,
+until the lengths have cooled short of the gap, the lengths going on under
+their own top voltages meanwhile, and the branches to ground then return
+uncharged. What the channels' capacitances held at the join goes to the loss
+ledger, as a cooling channel's does, and the arc's heat is the trapezoid of its
+power over each interval, shared between the towers as its resistance is. Left
+out are the joined channel's own capacitance to ground and the charge on it, any
+gradient along the arc beyond its resistance, and where two channels actually
+meet, which is geometry a length does not carry: a grown tree, §3.4d, never
+joins. With the scalar model the arc is its two constant resistances.
 
 ## 4. Package layout
 
@@ -1162,6 +1179,9 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Channels on an identical pair | each tower against a lone machine on c/(1 -+ c p12) under the same channel model: one mode; two modes | 1e-9 at every bridge event; 1e-2 on the peaks, lands at 6e-3, the towers mirrored to 1e-9 |
 | Channels on a decoupled pair | unlike towers with unlike channels, and one without, each against its lone run | 1e-4 on the length, lands at 2e-5 and falls with the step |
 | Pair energy with channels | bus energy against dissipation and storage, both channels and their level changes included | 1e-4, and 1e-5 at a quarter step |
+| A conductance between the tops | a lossless identical pair ringing through it: antiphase a parallel r, l, c at alpha = 1 / (r c) on the branch capacitance, in phase undamped | 1e-9 of the peak |
+| Channels joining into an arc | the run against the same one with no gap until the join; the arc's current against (V_a - V_b) / (R_a + R_b); no join in phase | bit for bit; 1e-12; exact |
+| Pair energy through an arc | bus energy against dissipation and storage across the join, the arc and its going out | 1e-4, and 1e-5 at a quarter step |
 
 ## 6. Engineering constraints
 
@@ -1262,7 +1282,8 @@ black, pylint; the ngspice executable for circuit cross-checks.
 8. Two driven coils in the time domain. Done; §3.8. The pairing is one branch on
    the two top nodes and no new integrator: the two machines' state spaces are
    joined once, and the interval loop that steps a lone machine steps both
-   bridges under their own drivers. Each tower takes its own channel model.
+   bridges under their own drivers. Each tower takes its own channel model, and
+   two channels that span the gap become one arc between the tops.
    What a pair does not carry is in §7.1.
 
 ### 7.1 Open
@@ -1281,8 +1302,9 @@ Each item is listed here and nowhere else in this roadmap.
   circuit's own step count being what a finer channel costs. A batched one waits for a use.
 - **A spark whose load follows its voltage.** It is a study, [spark_load.md](spark_load.md), and
   not a channel model: some half cycles do not settle and no measured burst has tested it.
-- **Pairs.** No channel joins the two electrodes, a tower's breakout does not see its neighbour,
-  and neither the settled operating point, the thermal cycle nor the batched stepper takes a pair.
+- **Pairs.** A tower's breakout does not see its neighbour, an arc between the electrodes has no
+  capacitance of its own, and neither the settled operating point, the thermal cycle nor the
+  batched stepper takes a pair.
   A grown channel on a tower goes through the same seam and is unchecked.
 - **The coils' disagreements** with what was published are in [findings.md](findings.md).
 

@@ -315,11 +315,13 @@ class Twin:
         streamers=(None, None),
         lengths=(0.0, 0.0),
         rng=None,
+        gap=None,
     ):
         """Simulate ``duration`` seconds; see :func:`~thirdlight.solver.simulate_pair`.
 
         ``streamers`` holds each tower's channel model, as :meth:`Machine.streamer`
-        makes one, or None for a tower without; ``lengths`` seeds them.
+        makes one, or None for a tower without; ``lengths`` seeds them. Channels
+        that span ``gap``, by default :attr:`Pair.gap`, join into an arc.
         """
         drivers = (self.a.driver, self.b.driver)
         return simulate_pair(
@@ -333,4 +335,5 @@ class Twin:
             streamers,
             lengths,
             rng,
+            self.pair.gap if gap is None else gap,
         )

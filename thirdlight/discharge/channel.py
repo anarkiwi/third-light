@@ -170,6 +170,13 @@ class TreeChannel:  # pylint: disable=too-many-instance-attributes
         """
         return self._resistance.get(level, self.resistance)
 
+    def sustains(self, state, voltage):  # pylint: disable=unused-argument
+        """Whether ``voltage`` would hold the tree across a gap to a neighbour: never.
+
+        Where two trees meet is geometry this model does not carry.
+        """
+        return False
+
     def advance(self, state, voltage, margin, dt, current=0.0):
         """Grow at the leader velocity ``voltage`` sets, then cool by pruning.
 

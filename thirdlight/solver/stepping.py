@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 from scipy.optimize import brentq
 
-from thirdlight.circuit import Joint, Network, with_streamer
+from thirdlight.circuit import Joint, Network, with_arc_end, with_streamer
 from thirdlight.circuit.devices import polarity as bridge_polarity
 from thirdlight.solver.propagator import Propagator
 from thirdlight.thermal.ledger import branch_energies, integrate, ledger
@@ -165,6 +165,12 @@ class PairResult:
     a: Result
     b: Result
     network: Joint
+    arc: np.ndarray
+
+    @property
+    def arc_current(self):
+        """Current the arc carries from the first top node to the second, A."""
+        return np.where(self.arc, self.a.streamer_current, 0.0)
 
     def __len__(self):
         return len(self.a)
@@ -308,23 +314,24 @@ def _towers(network):
 
 
 class _Channel:  # pylint: disable=too-many-instance-attributes
-    """Each tower's channel model and state, and the network stage their levels call for.
+    """Each tower's channel model and state, and the network stage their branches call for.
 
     A model owns its state and quantises it into levels whose capacitance and
     resistance its tower's branch is built at, so a run visits a few hundred
     stages and revisits them as the channels decay; each is built once and kept.
+    Two channels that span ``gap`` are one arc between the top nodes instead.
     """
 
-    def __init__(self, network, step, models, seeds, rng=None):
-        self.models, self.step, self.base = models, step, network
+    def __init__(self, network, step, models, seeds, rng=None, gap=math.inf):
+        self.models, self.step, self.base, self.gap = models, step, network, gap
         self.stages = {}
         self.states = [
             None if model is None else model.initial(seed, rng)
             for model, seed in zip(models, seeds)
         ]
         self.loss = [0.0] * len(models)
-        self.levels = self.quantised()
-        self.network, self.props = self.stage(self.levels)
+        self.levels, self.joined = self.quantised(), False
+        self.network, self.props = self.stage()
         sizes = [net.size for net in _towers(self.network)]
         self.cuts = np.concatenate(([0], np.cumsum(sizes)))
 
@@ -340,23 +347,39 @@ class _Channel:  # pylint: disable=too-many-instance-attributes
             for model, state in zip(self.models, self.states)
         )
 
-    def stage(self, levels):
-        """The (network, propagators) pair of the towers' quantised channel levels."""
-        if levels not in self.stages:
+    def stage(self):
+        """The (network, propagators) pair of the towers' present branches.
+
+        A tower's branch is its channel's resistance and capacitance to ground,
+        or its share of the arc's resistance and none where the channels join.
+        """
+        branches = tuple(
+            model
+            and (
+                model.resistance_at(level),
+                0.0 if self.joined else model.capacitance_at(level),
+            )
+            for model, level in zip(self.models, self.levels)
+        )
+        if branches not in self.stages:
             towers = [
-                (
-                    net
-                    if model is None
-                    else with_streamer(
-                        net, model.resistance_at(level), model.capacitance_at(level)
-                    )
-                )
-                for net, model, level in zip(_towers(self.base), self.models, levels)
+                net if branch is None else self._tower(net, *branch)
+                for net, branch in zip(_towers(self.base), branches)
             ]
-            joint = isinstance(self.base, Joint)
-            grown = self.base.over(towers) if joint else towers[0]
-            self.stages[levels] = (grown, _Propagators(grown, self.step))
-        return self.stages[levels]
+            grown = towers[0]
+            if isinstance(self.base, Joint):
+                arc = self.base.conductance
+                if self.joined:
+                    arc += 1.0 / sum(branch[0] for branch in branches)
+                grown = self.base.over(towers, arc)
+            self.stages[branches] = (grown, _Propagators(grown, self.step))
+        return self.stages[branches]
+
+    def _tower(self, network, resistance, capacitance):
+        """A tower with its channel's branch to ground, or with its end of the arc."""
+        if self.joined:
+            return with_arc_end(network, resistance)
+        return with_streamer(network, resistance, capacitance)
 
     def _branch(self, item):
         """One element of each tower's branch, zero where it has no channel."""
@@ -383,37 +406,71 @@ class _Channel:  # pylint: disable=too-many-instance-attributes
         """Channel resistance each tower is presently built at, ohm."""
         return self._branch(0)
 
+    def bridged(self, x):
+        """Whether the two channels are one arc for the interval ahead.
+
+        They join where their reaches span the gap and the voltage across it
+        sustains each over its share of them, and part once cooled short of it.
+        """
+        reach = self.length
+        if sum(reach) < self.gap or None in self.models:
+            return False
+        tops = self.network.top_voltage(x)
+        across = (tops[0] - tops[1]) / sum(reach)
+        return self.joined or all(
+            model.sustains(state, across * own)
+            for model, state, own in zip(self.models, self.states, reach)
+        )
+
+    def pinned(self, x):
+        """``x`` with each idle branch state at the arc's potential where the shares meet.
+
+        The current a tower's branch reports is then the arc's, out of its top.
+        """
+        if not self.joined:
+            return x
+        tops, ohms = self.network.top_voltage(x), self.resistance
+        x = x.copy()
+        x[self.cuts[1:] - 1] = (tops[0] * ohms[1] + tops[1] * ohms[0]) / sum(ohms)
+        return x
+
     def retune(self, x):
-        """Rebuild at the present states' levels, and return the state that leaves.
+        """Rebuild at the present states' branches, and return the state that leaves.
 
         A channel that has grown carries its charge into the longer channel, so
         q is continuous across the change and the voltage falls; one that has
         cooled takes the charge of the part that recombined with it, so the
         voltage is what carries over. Neither direction creates energy.
         """
-        levels = self.quantised()
-        if levels == self.levels:
-            return x
+        levels, joined = self.quantised(), self.bridged(x)
+        if (levels, joined) == (self.levels, self.joined):
+            return self.pinned(x)
         before = self.capacitance
-        moved = [new != old for new, old in zip(levels, self.levels)]
-        self.levels = levels
-        self.network, self.props = self.stage(levels)
+        self.levels, self.joined = levels, joined
+        self.network, self.props = self.stage()
         x = x.copy()
         for k, after in enumerate(self.capacitance):
-            if not moved[k]:
-                continue
             at = self.cuts[k + 1] - 1
             stored = 0.5 * before[k] * x[at] ** 2
             if after > before[k]:
                 x[at] *= before[k] / after
             self.loss[k] += stored - 0.5 * after * x[at] ** 2
-        return x
+        return self.pinned(x)
 
     def grow(self, x, voltage, dt):
-        """Advance each state over ``dt`` with its top voltage held at ``voltage``."""
+        """Advance each state over ``dt`` with its top voltage held at ``voltage``.
+
+        An arc's heat over the interval is the trapezoid of its power at the two
+        ends, shared between the towers as its resistance is.
+        """
         if not self.live:
             return
-        tops = np.atleast_1d(voltage)
+        tops, x = np.atleast_1d(voltage), self.pinned(x)
+        if self.joined:
+            ends, ohms = self.network.top_voltage(x), self.resistance
+            square = (tops[0] - tops[1]) ** 2 + (ends[0] - ends[1]) ** 2
+            for k, share in enumerate(ohms):
+                self.loss[k] += 0.5 * share * square / sum(ohms) ** 2 * dt
         for k, (model, net) in enumerate(zip(self.models, _towers(self.network))):
             if model is None:
                 continue
@@ -519,6 +576,7 @@ def _march(channel, drives, duration, step, x, load):
                 list(channel.loss),
                 channel.resistance,
                 [drive.sense for drive in drives],
+                channel.joined,
             )
         )
         if t >= duration:
@@ -556,7 +614,7 @@ def _march(channel, drives, duration, step, x, load):
 
 def _result(columns, k, network, x, channel_state=None):
     """The result bridge ``k`` leaves on ``network``, its part of the state being ``x``."""
-    times, _, gates, rows, inputs, lengths, channels, losses, ohmic, held = columns
+    times, _, gates, rows, inputs, lengths, channels, losses, ohmic, held, _ = columns
     port = network.b.shape[-1]
     return Result(
         t=times,
@@ -616,6 +674,7 @@ def simulate_pair(
     streamers=(None, None),
     lengths=(0.0, 0.0),
     rng=None,
+    gap=math.inf,
 ):
     """Run the two towers of a :class:`~thirdlight.circuit.Joint` under their own drivers.
 
@@ -623,8 +682,9 @@ def simulate_pair(
     phase. ``load`` maps ``(t, tops)`` to the two top-node currents, and ``x0``
     holds each tower's initial state. ``streamers`` puts a channel model on
     either tower's top node, seeded with ``lengths``, as :func:`simulate` does.
+    Two channels whose lengths span ``gap`` join into an arc between the tops.
     """
-    channel = _Channel(network, step, tuple(streamers), lengths, rng)
+    channel = _Channel(network, step, tuple(streamers), lengths, rng, gap)
     drives = [
         _Drive(net, driver, duration, channel.cuts[-1], k, channel.cuts[k], polarity[k])
         for k, (net, driver) in enumerate(zip(network.towers, drivers))
@@ -640,4 +700,4 @@ def simulate_pair(
             zip(final.towers, final.split(columns[1]), channel.states)
         )
     ]
-    return PairResult(*towers, network=final)
+    return PairResult(*towers, network=final, arc=columns[-1])

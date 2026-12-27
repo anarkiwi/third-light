@@ -1507,8 +1507,8 @@ black, pylint; the ngspice executable for circuit cross-checks.
    list of coaxial toroids, spheres and wire cages, a cage's wire being one ring
    of the charge solve whose surface field adds what stands across it, so a
    breakout ring at the rim is a part like any other. The DRSSTC 3's second
-   toroid is back in its example, which moves the model away from the measured
-   resonance, [drsstc3.md](drsstc3.md).
+   toroid stays out of its example until its height is known,
+   [drsstc3.md](drsstc3.md#cold-resonances).
 11. Grounded structure and a lumped top capacitance. Done; §3.1c. Conductors
    held at ground enter the charge solve as rings with no node, the primary's
    turns among them on request, and a capacitance the geometry does not

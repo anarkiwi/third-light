@@ -14,15 +14,11 @@ primary:                    # P: 1/4 in tube at 12 mm; turn 5 stands at a radius
   rise: 0.0
   base: 0.34                # derived: level with the winding's end in the photograph
   wire_diameter: 0.00635
-top_load:                   # P: 28.5 in x 6 in over a 12.6 in x 2 in ring
-  - kind: toroid
-    major_radius: 0.28575
-    minor_radius: 0.0762
-    height: 1.26964         # derived: from the photograph
-  - kind: toroid
-    major_radius: 0.13462
-    minor_radius: 0.0254
-    height: 1.0639          # derived: P has it just above the winding; resting on its end
+top_load:                   # P: 28.5 in x 6 in; the 12.6 in x 2 in ring below it is left out
+  kind: toroid
+  major_radius: 0.28575
+  minor_radius: 0.0762
+  height: 1.26964           # derived: from the photograph
 breakout:                   # assumed
   radius: 0.003
   height: 1.39584

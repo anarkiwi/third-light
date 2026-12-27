@@ -73,3 +73,13 @@ jobs:
           target: cuda
           load: true
           tags: thirdlight:cuda
+
+  ci:
+    if: always()
+    needs: [lint, test, spice, cuda]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

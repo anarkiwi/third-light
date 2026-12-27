@@ -1,9 +1,10 @@
 """Regenerate the tables of docs/drsstc3.md from examples/drsstc3.yaml.
 
-Run ``python examples/drsstc3.py [cold|ring|power|primary ...]``; no argument runs all.
+Run ``python examples/drsstc3.py [cold|ring|power|primary|mains ...]``; no argument runs all.
 """
 
 import copy
+from dataclasses import replace
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -253,7 +254,31 @@ def primary():
     print(f"\n{pd.DataFrame(rows).round(2).to_string()}")
 
 
-STUDIES = {"cold": cold, "ring": ring, "power": power, "primary": primary}
+def wall():
+    """What the run whose mains current was published draws from the wall."""
+    machine = vary(5.41, bus=566.0, on_time=70e-6, frequency=225.0)
+    rows = {}
+    for ohms in tqdm((0.25, 0.5, 1.0), desc="source ohms"):
+        mains = replace(machine.mains, voltage=200.0, resistance=ohms)
+        draw = machine.draw(machine.streamer(), mains)
+        rows[ohms] = {
+            "watt": draw.power,
+            "va": draw.apparent_power,
+            "pf": draw.power_factor,
+            "amp": draw.rms_current,
+            "bus_low": draw.ripple[0],
+            "bus_high": draw.ripple[1],
+        }
+    print(f"\nmains at 200 V rms by source ohms\n{pd.DataFrame(rows).T.round(2)}")
+
+
+STUDIES = {
+    "cold": cold,
+    "ring": ring,
+    "power": power,
+    "primary": primary,
+    "mains": wall,
+}
 
 
 def main():

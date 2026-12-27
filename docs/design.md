@@ -309,6 +309,27 @@ drivers do that hold the flip-flop's preset through the start of the burst. The
 batched stepper carries the same sense and latch, with the Wright omega function
 evaluated in the kernel.
 
+### 3.2b Mains and rectifier
+
+The bus reservoir of §3.2 is charged from a constant voltage. A coil on the wall charges it
+through a rectifier from v = √2 V sin ωt, so current flows only near the crests, the bus rides
+up and down between them, and the wall supplies more volt-amperes than watts.
+
+`circuit.Mains` is the rms voltage, the frequency, one series resistance for the supply, variac
+and rectifier, a diode drop, and whether the rectifier is a bridge or a doubler charging the two
+halves of the bus on alternate half cycles. A mains cycle is thousands of RF cycles and a burst
+is a small part of one, so the two are not stepped together. The settled burst of §3.4 is run on
+a stiff bus at a few voltages; what it takes scales as the square of the voltage between them.
+The reservoir is then marched over the mains samples, each step the exact exponential of the
+capacitor against the source held over it, conducting where that would put charge in, with each
+burst an energy taken at once at the voltage the bus then stands at. Real power is the mean of
+v i, the rms current comes from the heat it leaves in the source resistance, and the power factor
+is their ratio. `Machine.draw` returns these with the bus's least and greatest voltage.
+
+The source is a resistance alone. A real supply's leakage inductance widens the conduction angle
+and raises the power factor, so with it left out the volt-amperes here are an upper bound for a
+given resistance.
+
 ### 3.3 GPU execution model
 
 Two paths, same algorithm:
@@ -1275,6 +1296,12 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Strap mesh | the solve at twice the cells | 1 % |
 | Leads | the pair's inductance against μ0 l ln(2D/d)/π well apart, and its resistance at DC | converging; 2ρl/A |
 | Tank default | a tank with no resistance against the winding, leads and ESR summed; with one given | exact; the given value |
+| Rectifier, resistive load | a vanishing reservoir against V²/R, V/R and unity power factor | 1e-6, 2e-4 |
+| Rectifier cut-off | the angle conduction stops at against π − atan(ωRC) as the source stiffens | converging; 5e-3 rad |
+| Capacitor-input filter | ripple, conduction angle and power factor against `scipy.integrate.solve_ivp` of the same circuit | power factor 1e-4; ripple first order in the step |
+| Mains energy | the wall's energy against the bursts', the source's heat and the reservoir's change, bridge and doubler | 1e-3 rel |
+| Doubler | one current pulse a half cycle of alternating sign, and the bus above 1.5 times the peak | exact signs; pulses equal to 1e-2 |
+| Machine on the mains | each burst's energy against the stiff-bus bursts at the bus's least and greatest voltage | within them |
 | Propagator Φ_σ(t), Γ_σ(t) | `scipy.linalg.expm` of the augmented matrix | 1e-12 rel |
 | Energy conservation | lossless circuit, float32 stepping | 1e-4 over 10^6 steps |
 | Foster step response | its own closed form Zth(t) = sum R (1 - exp(-t/tau)) | 1e-12 rel |
@@ -1458,6 +1485,12 @@ black, pylint; the ngspice executable for circuit cross-checks.
    strap by a filament solve of its cross-section, and is the default where a
    tank names none; leads are a two-wire line. What the copper does not account
    for is in §7.1.
+13. Mains and rectifier. Done; §3.2b. The bus reservoir is charged through a
+   bridge or a doubler from the mains sinusoid behind one resistance, the settled
+   burst an energy taken from it at the bus's own voltage, which gives the rms
+   mains current, real power, volt-amperes, power factor and bus ripple of a
+   settled machine. On the DRSSTC 3 it draws more than was published,
+   [drsstc3.md](drsstc3.md#at-the-wall).
 
 ### 7.1 Open
 
@@ -1474,6 +1507,8 @@ Each item is listed here and nowhere else in this roadmap.
 - **Primary loop loss.** §3.5a's default is the copper of the winding and its leads. Joints,
   busbars and the capacitor's leads are not in it, and no published strap resistance was found
   to check the filament solve against, which stands on its limits alone.
+- **The mains.** §3.2b's source is a resistance with no inductance, a burst is an energy taken at
+  once, and neither a ramped bus nor a pair is carried.
 - **Sweeps on the batch.** `batch.performance`, `batch.spark`, `calibration.sweep` and
   `calibration.fit` step one design at a time.
 - **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch

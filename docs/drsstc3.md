@@ -5,7 +5,7 @@ Loneoceans Laboratories [1]. The design is [examples/drsstc3.yaml](../examples/d
 
 ```sh
 python examples/drsstc3.py          # every table below
-python examples/drsstc3.py ring     # one of them: cold, ring, power or primary
+python examples/drsstc3.py ring     # one of them: cold, ring, power, primary or mains
 ```
 
 regenerates the numbers. The builder published measurements at each stage of the build,
@@ -46,6 +46,7 @@ the lead inductance and the loop resistance, and nothing is set from the high-po
 | Primary loop resistance | 0.07 ohm | derived from the scope trace |
 | IGBT | CM200DU-24F, 1.8 V at 200 A [2] | published; the split into knee and slope is assumed |
 | Bus source resistance, breakout tip | 1 ohm, 3 mm | assumed |
+| Mains | 60 Hz into a doubler behind 1 ohm | the doubler is published, the rest assumed |
 
 ## Cold resonances
 
@@ -128,6 +129,24 @@ the trip time into line together. A spark simulated from air discharge constants
 later than no spark does, [spark_load.md](spark_load.md#on-two-coils), so the arc is an unlikely
 cause.
 
+## At the wall
+
+The page gives one mains reading, about 2400 VA at 200 V rms, 70 us and 225 Hz. With the
+rectifier of [design.md](design.md) 3.2b, a doubler on a 60 Hz supply, the settled coil draws:
+
+| Source resistance, ohm | Power, W | Apparent power, VA | Power factor | Mains current, A rms | Bus, V |
+|---|---|---|---|---|---|
+| 0.25 | 2263 | 3909 | 0.58 | 19.5 | 525 to 543 |
+| 0.5 | 2153 | 3353 | 0.64 | 16.8 | 510 to 528 |
+| 1.0 | 1985 | 2806 | 0.71 | 14.0 | 489 to 504 |
+| Published | | about 2400 | | | |
+
+The supply's resistance is not published and neither is its frequency. Over the range tried the
+model draws 17 to 63 % more volt-amperes than the coil did, and the bus stands 4 to 14 % under
+the 566 V an unloaded doubler would hold, which the stiff bus of the tables above does not show.
+A supply with leakage inductance would draw fewer volt-amperes for the same watts. The excess is
+in the same direction as the primary current's.
+
 ## One cause for both?
 
 `python examples/drsstc3.py primary` changes one input at a time by the amount that brings the
@@ -159,7 +178,8 @@ If the published currents read low by all of the 57 V excess, the 150 V run peak
 of 626 A, 8 % short of a limit the coil tripped now and then at 110 us and always at 135 us. The
 limiter and the 57 V reading would share the error, as they would from a current transformer and
 its burden, so a smaller error of that kind is not excluded. Against it, the model draws 2462 W
-where 2400 VA was published, and watts cannot exceed volt-amperes; the arc at 150 V comes out
+from a stiff bus where 2400 VA was published, and 2000 to 2300 W at 2800 to 3900 VA through a
+rectifier, [above](#at-the-wall); the arc at 150 V comes out
 longer than published too. Each change was tried alone, so several smaller errors together are
 possible.
 

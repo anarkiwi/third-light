@@ -108,6 +108,7 @@ result.length                     # streamer length, m, per sample
 result.streamer_power             # channel dissipation, W
 result.channel_state              # what the next burst carries over
 calibration.operating_point(machine, streamer)   # cycle mean power, spark length
+wall = machine.draw(streamer)     # with a mains: section; .power, .apparent_power, .power_factor
 
 grown = machine.channel(Growth(step=0.05, radius=1e-3))  # DBM tree in place of the length
 machine.run(200e-6, streamer=grown, rng=0)   # its load and resistance from the tree

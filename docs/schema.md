@@ -63,6 +63,11 @@ are resolved against the first secondary mode at load time. Key names avoid bare
 | `tank.wiring` | inductance of the primary leads, H, default 0; in series with the primary, uncoupled to the secondary, and included when `tank.tune` sets the capacitance |
 | `bus.capacitance` | DC bus reservoir, F; omit for a stiff bus held at the driver's voltage |
 | `bus.resistance` | rectifier and mains series resistance, ohm; positive with a reservoir |
+| `mains.voltage` | rms mains voltage at the rectifier, V; the section is optional and only `Machine.draw` reads it |
+| `mains.resistance` | series resistance of supply, variac and rectifier, ohm; positive |
+| `mains.frequency` | mains frequency, Hz, default 50 |
+| `mains.doubler` | true for a voltage doubler, default false for a full bridge |
+| `mains.drop` | diode drop in the charging path, V, default 0 |
 | `bridge.igbt.v0`, `bridge.igbt.r` | IGBT knee voltage and slope resistance |
 | `bridge.diode.v0`, `bridge.diode.r` | anti-parallel diode, same form |
 | `bridge.igbt.turn_on`, `bridge.igbt.turn_off` | switching-energy fits, each a mapping of the five keys below; omitted fits are zero, and only the IGBT's are read |

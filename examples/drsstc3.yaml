@@ -37,6 +37,11 @@ tank:
 bus:
   capacitance: 2350.0e-6    # P: two 4700 uF in series, as a doubler
   resistance: 1.0           # assumed: variac, rectifier and mains
+mains:                      # P: a variac into a doubler; the US supply and its ohms are assumed
+  voltage: 150.0
+  frequency: 60.0
+  resistance: 1.0
+  doubler: true
 bridge:                     # CM200DU-24F datasheet: 1.8 V at 200 A; the knee is assumed
   igbt: {v0: 1.0, r: 0.004}
   diode: {v0: 1.0, r: 0.004}

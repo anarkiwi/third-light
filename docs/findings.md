@@ -30,6 +30,9 @@ the coils: [microbrute](microbrute.md#check-against-ngspice).
   reaches the 680 A limit too early at high power. No single change to the primary circuit
   accounts for everything published. A drive 24 % weaker comes nearest the timing with no known
   cause, and which change fits best moves with a 1 % shift of the secondary's resonance. [drsstc3](drsstc3.md#one-cause-for-both)
+- **The DRSSTC 3 draws more from the wall than published,** 2800 to 3900 VA against about 2400
+  at 200 V rms, over a fourfold range of assumed supply resistance.
+  [drsstc3](drsstc3.md#at-the-wall)
 - **A spark does not account for it.** One simulated from air discharge constants leaves the time
   to 680 A as it is with no spark. [spark_load](spark_load.md#on-two-coils)
 - **The microBrute model trips at its working limit** on pulses of 30 us or more, where the noted

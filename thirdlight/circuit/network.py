@@ -240,9 +240,9 @@ def from_modes(
     ``quality`` the unloaded modal Q, from which r_m = 2 pi f_m l_m / Q_m.
     ``tank.inductance`` overrides ``primary_inductance`` when it is not None, and
     ``tank.wiring`` adds to it without coupling to any mode.
-    A ``loss_tangent`` is the former dielectric's, effective at the modal
-    capacitance, and damps each mode by the series resistance of
-    :func:`_dielectric_resistance`.
+    A ``loss_tangent`` is the former dielectric's, one for each mode or for
+    all, effective at the modal capacitance, and damps each mode by the series
+    resistance of :func:`_dielectric_resistance`.
     """
     count = len(modes)
     l_p = primary_inductance if tank.inductance is None else tank.inductance
@@ -302,7 +302,8 @@ def from_modes(
 
 def from_design(design, tank, bridge, bus=Bus(), modes=2, **loss_kwargs):
     """State space of a design's primary tank and its lowest ``modes`` secondary modes."""
-    eigen = secondary.resonance(design, modes=modes)
+    rungs = secondary.ladder(design)
+    eigen = secondary.eigenmodes(rungs, modes)
     return from_modes(
         eigen,
         secondary.coupling(design, eigen),
@@ -311,7 +312,7 @@ def from_design(design, tank, bridge, bus=Bus(), modes=2, **loss_kwargs):
         tank,
         bridge,
         bus,
-        0.0 if design.former is None else design.former.loss_tangent,
+        losses.former_loss(design, rungs, eigen),
     )
 
 

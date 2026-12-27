@@ -13,6 +13,7 @@ import numpy as np
 from scipy.constants import epsilon_0
 
 from thirdlight.em.capacitance import field_correction
+from thirdlight.em.wire import across
 
 STANDARD_PRESSURE = 101325.0
 STANDARD_TEMPERATURE = 298.15
@@ -74,11 +75,26 @@ def shapes(modes):
 
 def correction(design):
     """Per-ring surface field correction of the top-node electrode discretisation."""
-    counts = (design.top_load_sections, design.breakout_sections)
     parts = [
-        field_correction(part, count) for part, count in zip(design.electrodes, counts)
+        field_correction(part, len(rings))
+        for part, rings in zip(design.electrodes, design.electrode_rings())
     ]
     return np.concatenate(parts) if parts else np.ones(1)
+
+
+def _across(design, rungs, charge):
+    """Twice the field across each cage wire per unit modal state, signed to add.
+
+    ``charge`` is every ring's per unit state. The direction a wire's peak lies
+    in is taken from the first mode, which makes the peak linear in the state.
+    """
+    wires = np.flatnonzero(design.top_load_wires()) + rungs.electrode.start
+    around = across(rungs.rings, design.ground_plane)[:, wires] @ charge
+    lead = around[:, :, 0] * np.sign(charge[wires, 0])
+    unit = lead / np.maximum(np.hypot(*lead), np.finfo(float).tiny)
+    out = np.zeros((rungs.top, charge.shape[1]))
+    out[wires - rungs.electrode.start] = 2.0 * np.einsum("cw,cwm->wm", unit, around)
+    return out
 
 
 def from_modes(design, rungs, modes, density=1.0, surface=1.0):
@@ -88,13 +104,15 @@ def from_modes(design, rungs, modes, density=1.0, surface=1.0):
     node potentials per unit modal state, so their product is the electrode
     charge per unit state; Gauss at a conductor, sigma / eps0 over the ring's own
     band area, makes it a field, corrected for the discretisation where the
-    component needs it.
+    component needs it. A cage's wire adds the field across it, as
+    :func:`~thirdlight.em.wire.wire_field` does.
     """
     rows = rungs.electrode
     rings = rungs.rings[rows]
     scale = correction(design) if rungs.top else np.ones(1)
-    field = (
-        rungs.charge[rows] @ shapes(modes) * (scale / (epsilon_0 * rings.area))[:, None]
-    )
+    charge = rungs.charge @ shapes(modes)
+    field = charge[rows] * (scale / (epsilon_0 * rings.area))[:, None]
+    if rungs.top and design.top_load_wires().any():
+        field = field + _across(design, rungs, charge)
     radius = design.top_load_curvature() if rungs.top else rings.rw
     return Breakout(field=field, critical=critical_field(radius, density, surface))

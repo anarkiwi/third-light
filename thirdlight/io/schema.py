@@ -11,22 +11,26 @@ from dataclasses import MISSING, fields, is_dataclass
 import numpy as np
 import yaml
 
-from thirdlight.geometry import Sphere, Toroid
+from thirdlight.geometry import Cage, Sphere, Toroid
 
-_KINDS = {"top_load": {Toroid: "toroid", Sphere: "sphere"}}
+_KINDS = {Toroid: "toroid", Cage: "cage"}
+_TAGGED = {"top_load": {Sphere: "sphere"}}
 
 
 def _emit(name, value):
     """One field's value: dataclasses recursed, discriminated fields tagged.
 
-    ``Design.top_load`` is either shape and needs its ``kind``; ``Design.breakout``
-    is a sphere by construction and carries none.
+    An electrode part carries its ``kind``, but for a sphere as
+    ``Design.breakout``, which is what a mapping without one loads as. A top
+    load of several parts is a list of them.
     """
+    if isinstance(value, tuple) and value and is_dataclass(value[0]):
+        return [_emit(name, part) for part in value]
     if not is_dataclass(value):
         return value.item() if isinstance(value, np.generic) else value
-    kinds = _KINDS.get(name)
+    kind = {**_KINDS, **_TAGGED.get(name, {})}.get(type(value))
     body = to_dict(value)
-    return body if kinds is None else {"kind": kinds[type(value)], **body}
+    return body if kind is None else {"kind": kind, **body}
 
 
 def _emitted(obj):

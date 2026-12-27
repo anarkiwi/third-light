@@ -18,12 +18,17 @@ All lengths are metres, measured from the ground plane at z = 0.
 | `primary.wire_diameter` | conductor or tube diameter; unused once `band_width` is set |
 | `primary.band_width` | flat strap extent along the winding axis, 0 for round conductor |
 | `primary.band_thickness` | flat strap extent across it, the radial one for a strap on edge |
-| `top_load.kind` | `toroid` or `sphere` |
+| `top_load` | one part as a mapping, or a list of them sharing the top node |
+| `top_load.kind` | `toroid`, `sphere`, `cage` or `ring` |
 | `top_load.major_radius` | toroid centreline radius |
 | `top_load.minor_radius` | toroid tube radius |
 | `top_load.radius` | sphere radius |
 | `top_load.height` | height of the top-load centre |
+| `top_load.rings`, `top_load.wire_radius` | a `cage`: wires spaced evenly round the toroid `major_radius`, `minor_radius`, `height` names, and their radius |
+| `top_load.points` | a `cage` by its wires' own `[radius, height]` pairs, in place of the toroid |
+| `top_load.radius`, `top_load.height`, `top_load.wire_radius` | a `ring`: one wire about the axis |
 | `breakout.radius` | breakout point tip radius; the point is a sphere on the top node |
+| `breakout.kind` | `ring` for a wire about the axis in place of the point, with the keys of a top-load ring |
 | `breakout.height` | height of the tip centre, clear of the top load |
 | `former.outer_radius` | winding former outer radius; the wire sits outside it |
 | `former.inner_radius` | bore radius, 0 for a solid rod |

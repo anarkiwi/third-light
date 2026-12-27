@@ -53,8 +53,8 @@ def vary(turns=None, lift=0.0, isolated=False, limit=None, tank=None, **values):
     spec["primary"]["base"] += lift
     if isolated:
         spec["secondary"]["base"] += 5.0
-        for part in ("top_load", "breakout"):
-            spec[part]["height"] += 5.0
+        for part in (*spec["top_load"], spec["breakout"]):
+            part["height"] += 5.0
     if tank:
         spec["tank"]["capacitance"], spec["tank"]["wiring"] = tank
     spec["tank"]["resistance"] = values.get("resistance", spec["tank"]["resistance"])

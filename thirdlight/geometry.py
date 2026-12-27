@@ -8,7 +8,6 @@ self terms of the inductance and potential-coefficient matrices.
 Coordinates are SI, with z measured from the ground plane.
 """
 
-import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -102,6 +101,17 @@ class Solenoid:
         )
 
 
+def clearance(part, other):
+    """Least gap between two electrode parts' surfaces, negative where they meet.
+
+    Each is a set of circles in the meridian plane, :attr:`circles`, so the gap
+    is between centres less the two radii.
+    """
+    here, there = (np.array(p.circles, dtype=float) for p in (part, other))
+    apart = np.hypot(*(here[:, None, :2] - there[None, :, :2]).transpose(2, 0, 1))
+    return float(np.min(apart - here[:, None, 2] - there[None, :, 2]))
+
+
 def _surface_rings(a, z, arc):
     """Single-turn rings of a conducting surface cut into bands ``arc`` wide."""
     sections = len(a)
@@ -132,13 +142,15 @@ class Toroid:
         """Radius of curvature of the surface, the tube radius."""
         return self.minor_radius
 
-    def clearance(self, point):
-        """Gap between the tube surface and an on-axis sphere, negative if they meet."""
-        return (
-            math.hypot(self.major_radius, point.height - self.height)
-            - self.minor_radius
-            - point.radius
-        )
+    @property
+    def circles(self):
+        """Meridian section as (radius about the axis, height, radius) circles."""
+        return ((self.major_radius, self.height, self.minor_radius),)
+
+    @property
+    def rim(self):
+        """Radius and height of the point furthest from the axis."""
+        return self.outer_radius, self.height
 
     def discretise(self, sections):
         """Rings spaced uniformly in poloidal angle over the tube surface."""
@@ -167,9 +179,15 @@ class Sphere:
         """Radius of curvature of the surface."""
         return self.radius
 
-    def clearance(self, point):
-        """Gap between this surface and an on-axis sphere, negative if they meet."""
-        return abs(point.height - self.height) - self.radius - point.radius
+    @property
+    def circles(self):
+        """Meridian section as (radius about the axis, height, radius) circles."""
+        return ((0.0, self.height, self.radius),)
+
+    @property
+    def rim(self):
+        """Radius and height of the point furthest from the axis."""
+        return self.radius, self.height
 
     def discretise(self, sections):
         """Rings spaced uniformly in polar angle."""
@@ -179,6 +197,85 @@ class Sphere:
             self.height + self.radius * np.cos(theta),
             np.pi * self.radius / sections,
         )
+
+
+@dataclass(frozen=True)
+class Cage:
+    """Coaxial rings of round wire: a cage on an envelope, or one ring alone.
+
+    ``points`` are the (radius about the axis, height) of each wire's centre.
+    A wire is thin beside its spacing and its ring, so each is one ring of the
+    charge solve, and its surface field is :func:`~thirdlight.em.capacitance.wire_field`'s.
+    """
+
+    wire_radius: float
+    points: tuple
+
+    def __post_init__(self):
+        points = tuple((float(r), float(z)) for r, z in self.points)
+        object.__setattr__(self, "points", points)
+
+    @classmethod
+    def on_toroid(cls, major_radius, minor_radius, height, rings, wire_radius):
+        """``rings`` wires spaced evenly around a toroid's minor circle."""
+        theta = 2.0 * np.pi * (np.arange(rings) + 0.5) / rings
+        radius = major_radius + minor_radius * np.cos(theta)
+        return cls(
+            wire_radius, tuple(zip(radius, height + minor_radius * np.sin(theta)))
+        )
+
+    @property
+    def circles(self):
+        """Meridian section as (radius about the axis, height, radius) circles."""
+        return tuple((r, z, self.wire_radius) for r, z in self.points)
+
+    @property
+    def rim(self):
+        """Radius and height of the point furthest from the axis."""
+        radius, height = max(self.points)
+        return radius + self.wire_radius, height
+
+    @property
+    def outer_radius(self):
+        """Radius of the outermost wire's outer edge."""
+        return self.rim[0]
+
+    @property
+    def curvature_radius(self):
+        """Radius of curvature of the surface, the wire's."""
+        return self.wire_radius
+
+    def discretise(self, sections=None):  # pylint: disable=unused-argument
+        """One ring per wire, whose band is the wire's own surface."""
+        a, z = np.array(self.points).T
+        return Rings(
+            a=a,
+            z=z,
+            n=np.ones(a.size),
+            w=np.full(a.size, 2.0 * np.pi * self.wire_radius),
+            rw=np.full(a.size, self.wire_radius),
+        )
+
+
+_PARTS = {"toroid": Toroid, "sphere": Sphere, "cage": Cage}
+
+
+def _part(spec, kind=None):
+    """An electrode part from its mapping, ``kind`` standing in where it names none.
+
+    A cage is given by its ``points``, by a toroidal envelope and a count of
+    ``rings``, or as kind ``ring`` by one ring's ``radius`` and ``height``.
+    """
+    spec = dict(spec)
+    kind = spec.pop("kind", kind)
+    if kind == "ring":
+        point = (spec.pop("radius"), spec.pop("height"))
+        return Cage(points=(point,), **spec)
+    if kind == "cage" and "points" not in spec:
+        return Cage.on_toroid(**spec)
+    if kind not in _PARTS:
+        raise ValueError(f"unknown top load kind {kind!r}")
+    return _PARTS[kind](**spec)
 
 
 @dataclass(frozen=True)
@@ -313,12 +410,15 @@ class Former:
 
 @dataclass(frozen=True)
 class Design:  # pylint: disable=too-many-instance-attributes
-    """A complete coil: secondary, top load, former, primary, and ground plane."""
+    """A complete coil: secondary, top load, former, primary, and ground plane.
+
+    ``top_load`` is one part or a sequence of them, all on the top node.
+    """
 
     secondary: Solenoid
     primary: Primary
-    top_load: Toroid | Sphere | None = None
-    breakout: Sphere | None = None
+    top_load: Toroid | Sphere | Cage | tuple | None = None
+    breakout: Sphere | Cage | None = None
     former: Former | None = None
     ground_plane: bool = True
     sections: int = 120
@@ -327,51 +427,61 @@ class Design:  # pylint: disable=too-many-instance-attributes
     former_sections: int = 96
 
     def __post_init__(self):
-        if self.breakout is None or self.top_load is None:
+        if isinstance(self.top_load, list):
+            object.__setattr__(self, "top_load", tuple(self.top_load))
+        if self.breakout is None:
             return
-        gap = self.top_load.clearance(self.breakout)
+        gap = min((clearance(part, self.breakout) for part in self.loads), default=1.0)
         if gap <= 0.0:
             raise ValueError(f"the breakout point intersects the top load by {-gap} m")
 
     @property
+    def loads(self):
+        """The top load's parts, none, one or several."""
+        if self.top_load is None:
+            return ()
+        return self.top_load if isinstance(self.top_load, tuple) else (self.top_load,)
+
+    @property
     def electrodes(self):
-        """Top-node conductors in ring order: the top load, then the breakout point."""
-        return tuple(
-            part for part in (self.top_load, self.breakout) if part is not None
-        )
+        """Top-node conductors in ring order: the top load's parts, then the breakout."""
+        point = () if self.breakout is None else (self.breakout,)
+        return self.loads + point
 
     def secondary_rings(self):
         """Ring discretisation of the secondary winding."""
         return self.secondary.discretise(self.sections)
 
-    def top_load_rings(self):
-        """Rings of the top load and breakout point, empty if there is neither.
+    def electrode_rings(self):
+        """Ring discretisation of each of :attr:`electrodes`, in order.
 
         The breakout point is a sphere at the end of a stalk; the stalk itself is
         left out, its surface field being far below the tip's.
         """
-        parts = [
-            part.discretise(count)
-            for part, count in (
-                (self.top_load, self.top_load_sections),
-                (self.breakout, self.breakout_sections),
-            )
-            if part is not None
-        ]
+        counts = [self.top_load_sections] * len(self.loads) + [self.breakout_sections]
+        return [part.discretise(n) for part, n in zip(self.electrodes, counts)]
+
+    def top_load_rings(self):
+        """Rings of the top load and breakout point, empty if there is neither."""
+        parts = self.electrode_rings()
         if not parts:
             return Rings(*(np.zeros(0) for _ in range(5)))
         return Rings.concat(*parts)
 
+    def _per_ring(self, value):
+        """``value`` of each electrode part repeated over that part's rings."""
+        parts = zip(self.electrodes, self.electrode_rings())
+        return np.concatenate(
+            [np.full(len(rings), value(part)) for part, rings in parts] or [np.zeros(0)]
+        )
+
     def top_load_curvature(self):
         """Surface curvature radius of each ring of :meth:`top_load_rings`."""
-        counts = (self.top_load_sections, self.breakout_sections)
-        return np.concatenate(
-            [
-                np.full(count, part.curvature_radius)
-                for part, count in zip(self.electrodes, counts)
-            ]
-            or [np.zeros(0)]
-        )
+        return self._per_ring(lambda part: part.curvature_radius)
+
+    def top_load_wires(self):
+        """Mask of the rings of :meth:`top_load_rings` that are a cage's wires."""
+        return self._per_ring(lambda part: isinstance(part, Cage)).astype(bool)
 
     def dielectric(self):
         """Discretised boundary of the winding former, or None if there is none."""
@@ -396,18 +506,15 @@ class Design:  # pylint: disable=too-many-instance-attributes
         former = spec.pop("former", None)
         top = spec.pop("top_load", None)
         point = spec.pop("breakout", None)
-        kinds = {"toroid": Toroid, "sphere": Sphere}
-        if top is not None:
-            top = dict(top)
-            kind = top.pop("kind")
-            if kind not in kinds:
-                raise ValueError(f"unknown top load kind {kind!r}")
-            top = kinds[kind](**top)
+        if isinstance(top, (list, tuple)):
+            top = tuple(_part(part) for part in top)
+        elif top is not None:
+            top = _part(top)
         return cls(
             secondary=Solenoid(**spec.pop("secondary")),
             primary=Primary(**spec.pop("primary")),
             top_load=top,
-            breakout=None if point is None else Sphere(**point),
+            breakout=None if point is None else _part(point, "sphere"),
             former=None if former is None else Former(**former),
             **spec,
         )

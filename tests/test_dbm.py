@@ -40,7 +40,7 @@ LOAD_SEED = (0.2, 0.0, 0.62)
 OUT = (1.0, 0.0, 0.0)
 
 SPATIAL_CLUSTER, SPATIAL_SEEDS = 300, 5
-# Measured mean and seed spread; only their ordering is a validation, see 3.4c.
+# Exponent, mean dimension and spread over seeds; only the ordering is a validation, see 3.4c.
 SPATIAL_DIMENSION = ((0.0, 3.117, 0.202), (3.0, 2.445, 0.187), (6.0, 1.728, 0.135))
 
 
@@ -99,7 +99,7 @@ def test_interior_of_the_top_load_shapes():
     points = np.array([[0.0, 0.0, 2.0], [0.15, 0.0, 0.62], [0.0, 0.0, 0.0]])
     assert list(interior((FREE,), points)) == [True, False, False]
     assert list(interior((TOP_LOAD,), points)) == [False, True, False]
-    with pytest.raises(TypeError):
+    with pytest.raises(AttributeError):
         interior((object(),), points)
 
 

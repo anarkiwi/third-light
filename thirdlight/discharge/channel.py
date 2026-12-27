@@ -18,7 +18,7 @@ from thirdlight.discharge.streamer import (
     SUSTAINING_GRADIENT,
 )
 from thirdlight.em.capacitance import lumped_capacitance
-from thirdlight.geometry import Toroid
+from thirdlight.geometry import Sphere
 
 CHANNEL_STEPS = 512
 FRITZ_RESISTANCE = 220.0e3
@@ -273,16 +273,12 @@ class TreeChannel:  # pylint: disable=too-many-instance-attributes
         where the surface field is, and the top load's outer equator otherwise.
         """
         point = design.breakout
-        if point is not None:
+        if isinstance(point, Sphere):
             seed, direction = (0.0, 0.0, point.height + point.radius), (0.0, 0.0, 1.0)
-        elif design.top_load is not None:
-            load = design.top_load
-            reach = (
-                load.major_radius + load.minor_radius
-                if isinstance(load, Toroid)
-                else load.radius
-            )
-            seed, direction = (reach, 0.0, load.height), (1.0, 0.0, 0.0)
+        elif design.electrodes:
+            part = point or max(design.loads, key=lambda load: load.outer_radius)
+            reach, height = part.rim
+            seed, direction = (reach, 0.0, height), (1.0, 0.0, 0.0)
         else:
             raise ValueError("a channel needs a top-node electrode to grow off")
         return cls(

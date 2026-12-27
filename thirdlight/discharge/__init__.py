@@ -1,5 +1,6 @@
 """Discharge models: breakout onset, streamer load, length dynamics and the channel tree."""
 
+from thirdlight.discharge.arc import ArcChannel
 from thirdlight.discharge.breakout import (
     Breakout,
     critical_field,
@@ -12,6 +13,7 @@ from thirdlight.discharge.filament import Tree, channel_load
 from thirdlight.discharge.streamer import Streamer
 
 __all__ = [
+    "ArcChannel",
     "Breakout",
     "Discharge",
     "Growth",

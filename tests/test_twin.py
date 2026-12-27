@@ -525,3 +525,19 @@ def test_towers_in_phase_never_join(single):
     twin, _, result = sparking((single, single), polarity=(1, 1))
     assert result.length.sum(axis=1).max() > 2.0 * twin.pair.gap
     assert not result.arc.any()
+
+
+def test_an_arc_between_arc_law_channels_takes_their_conductances(towers):
+    """Joined, the resistance is the two channels' own 1 / g in series, as it moves."""
+    twin = pair.Twin(*towers, 0.8)
+    models = tuple(tower.arc(cooling=2.0e-5) for tower in towers)
+    result = twin.run(260e-6, streamers=models)
+    held = result.arc
+    assert held.any() and not held[0]
+    ohms = (result.a.resistance + result.b.resistance)[held]
+    assert ohms.max() > 2.0 * ohms.min()
+    across = (result.a.top_voltage - result.b.top_voltage)[held]
+    assert result.arc_current[held] == pytest.approx(across / ohms, rel=1e-12)
+    stored = result.energy[-1] - result.energy[0]
+    residual = result.input_energy - result.dissipation - stored
+    assert abs(residual) < 1e-4 * result.input_energy

@@ -13,7 +13,7 @@ import yaml
 from thirdlight import secondary
 from thirdlight.circuit import Bridge, Bus, Network, Switch, Tank, from_modes, tune
 from thirdlight.control import Driver, Interrupter, Limiter, Melody, PhaseLead, Ramp
-from thirdlight.discharge import Streamer, TreeChannel, breakout
+from thirdlight.discharge import ArcChannel, Streamer, TreeChannel, breakout
 from thirdlight.em import inductance, losses
 from thirdlight.geometry import Design
 from thirdlight.solver.stepping import simulate
@@ -105,6 +105,16 @@ class Machine:  # pylint: disable=too-many-instance-attributes
         """
         onset = self._air_breakout(kwargs)
         return Streamer(breakout=onset, frequency=self.frequency, **kwargs)
+
+    def arc(self, **kwargs):
+        """Channel load whose conductance follows the arc law, for this machine.
+
+        Keyword arguments override the constants of
+        :class:`~thirdlight.discharge.ArcChannel`, and air conditions go as
+        :meth:`streamer`'s do.
+        """
+        onset = self._air_breakout(kwargs)
+        return ArcChannel(breakout=onset, frequency=self.frequency, **kwargs)
 
     def channel(self, growth, **kwargs):
         """Tree-backed channel model for this machine; see :mod:`thirdlight.discharge.channel`.

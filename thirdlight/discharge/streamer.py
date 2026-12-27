@@ -22,6 +22,8 @@ docs/design.md 3.4a for both.
 import math
 from dataclasses import dataclass
 
+from gateburner.kernels import source
+
 from thirdlight.discharge.breakout import Breakout
 
 WARD_RESISTANCE = 50.0e3
@@ -29,6 +31,36 @@ WARD_CAPACITANCE = 5.0e-12 / (40.0 * 0.0254)
 SUSTAINING_GRADIENT = 2.0e5
 GROWTH_GAIN = 0.4
 COOLING_TIME = 5.0e-4
+
+
+@source
+def extended(length, voltage, growth, gradient, cooling, dt):
+    """Length after ``dt`` of a channel that exists, at a held top voltage magnitude.
+
+    Both regimes of ``(v - E l)_+`` are linear, so a step is one exponential.
+    """
+    if voltage > gradient * length:
+        rate = growth * gradient + 1.0 / cooling
+        target = growth * voltage / rate
+        return target + (length - target) * math.exp(-rate * dt)
+    return length * math.exp(-dt / cooling)
+
+
+def lengthened(length, voltage, margin, dt, law):
+    """Length after ``dt`` with the top voltage held, by the exact linear update.
+
+    ``law`` is the growth gain, the gradient along the channel and its cooling
+    time. Initiation needs the electrode surface to reach Peek's threshold; once
+    a channel exists its own tip carries the field.
+    """
+    if length <= 0.0 and margin < 1.0:
+        return 0.0
+    return extended(length, abs(voltage), *law, dt)
+
+
+def stepped(model, level):
+    """Channel capacitance of a quantised level, geometric in the model's tolerance, F."""
+    return model.capacitance * model.minimum * (1.0 + model.tolerance) ** level
 
 
 @dataclass(frozen=True)
@@ -88,7 +120,7 @@ class Streamer:  # pylint: disable=too-many-instance-attributes
 
     def capacitance_at(self, level):
         """Channel capacitance of a quantised level, F."""
-        return self.capacitance * self.minimum * (1.0 + self.tolerance) ** level
+        return stepped(self, level)
 
     def resistance_at(self, level):  # pylint: disable=unused-argument
         """Channel resistance of a quantised level: one constant, at any length."""
@@ -99,19 +131,11 @@ class Streamer:  # pylint: disable=too-many-instance-attributes
         return abs(voltage) > self.gradient * length
 
     def advance(self, length, voltage, margin, dt, current=0.0):
-        """Length after ``dt`` with the top voltage held, by the exact linear update.
+        """Length after ``dt`` with the top voltage held; see :func:`lengthened`.
 
-        Initiation needs the electrode surface to reach Peek's threshold; once a
-        channel exists its own tip carries the field, so growth continues on the
-        top voltage alone. Both regimes of ``(|v| - E l)_+`` are linear, so each
-        step is one exponential rather than a sub-stepped integration. The
-        channel current is the tree model's, and the lumped branch has no use
+        The channel current is the tree model's, and the lumped branch has no use
         for it.
         """
         # pylint: disable=unused-argument
-        if length <= 0.0 and margin < 1.0:
-            return 0.0
-        if self.sustains(length, voltage):
-            target = self.equilibrium(voltage)
-            return target + (length - target) * math.exp(-self.rate * dt)
-        return length * math.exp(-dt / self.cooling)
+        law = (self.growth, self.gradient, self.cooling)
+        return lengthened(length, voltage, margin, dt, law)

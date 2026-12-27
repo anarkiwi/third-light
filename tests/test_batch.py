@@ -125,23 +125,19 @@ def test_overlapping_rings_are_infeasible_and_not_an_aborted_sweep():
         )
 
 
-def test_a_process_pool_returns_the_frame_the_loop_does():
-    axes = {"top_load.major_radius": RADII}
-    pd.testing.assert_frame_equal(
-        batch.sweep(BASE, axes, workers=1), batch.sweep(BASE, axes, workers=2)
-    )
-
-
 def resonance(machine):
     """An observer whose value is a NumPy double, as a reduction over a run is."""
     return {"frequency": np.float64(machine.frequency)}
 
 
-def test_a_process_pool_takes_numpy_doubles():
+@pytest.mark.parametrize(
+    "observe", [batch.observables, resonance], ids=["observables", "numpy_doubles"]
+)
+def test_a_process_pool_returns_the_frame_the_loop_does(observe):
     axes = {"top_load.major_radius": RADII}
     pd.testing.assert_frame_equal(
-        batch.sweep(BASE, axes, resonance, workers=1),
-        batch.sweep(BASE, axes, resonance, workers=2),
+        batch.sweep(BASE, axes, observe, workers=1),
+        batch.sweep(BASE, axes, observe, workers=2),
     )
 
 

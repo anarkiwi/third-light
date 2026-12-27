@@ -16,6 +16,7 @@ from gateburner.kernels import host, source
 
 from thirdlight.backend import array_namespace, asnumpy, cholesky
 from thirdlight.em.elliptic import ellipk
+from thirdlight.em.inductance import reduce_sections as block_sums
 from thirdlight.geometry import Rings, Sphere
 
 _FOUR_PI2_EPS0 = 4.0 * math.pi * math.pi * epsilon_0
@@ -113,14 +114,8 @@ def reduce_sections(matrix, groups):
     A section's charge spreads over its rings rather than being carried by all of
     them, so the section coefficient is the block mean, not the block sum.
     """
-    groups = np.asarray(groups)
-    if groups.shape != matrix.shape[:1]:
-        raise ValueError(f"groups length {groups.shape} does not index {matrix.shape}")
-    starts = np.flatnonzero(np.concatenate(([True], np.diff(groups) != 0)))
-    if not np.array_equal(groups[starts], np.arange(starts.size)):
-        raise ValueError("groups must label contiguous ascending blocks from 0")
-    counts = np.diff(np.append(starts, groups.size))
-    block = np.add.reduceat(np.add.reduceat(matrix, starts, axis=0), starts, axis=1)
+    block = block_sums(matrix, groups)
+    counts = np.unique(groups, return_counts=True)[1]
     return block / np.outer(counts, counts)
 
 

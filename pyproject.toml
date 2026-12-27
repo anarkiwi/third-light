@@ -24,7 +24,7 @@ viz = ["matplotlib>=3.11.2"]
 dev = [
     "xarray>=2026.12.0", "pandas>=3.1.2", "pyarrow>=26.0.1", "matplotlib>=3.11.2",
     "pytest>=9.2.0", "pytest-xdist>=3.9.0", "pytest-cov>=7.1.0", "tqdm>=4.70.2",
-    "black>=26.12.0", "pylint>=4.2.0",
+    "black>=26.12.0", "pylint>=4.2.0", "pysayme>=0.15",
 ]
 
 [tool.setuptools.packages.find]
@@ -38,6 +38,23 @@ markers = [
     "cuda: requires a CUDA device",
     "slow: large-size numerical test, skipped under NUMBA_DISABLE_JIT",
 ]
+
+[tool.pysayme]
+roots = ["thirdlight", "tests", "examples"]
+strict-roots = true
+strict-reasons = true
+vectorize = true
+
+[tool.pysayme.exclude]
+"build/**" = "setuptools build output, gitignored"
+
+[tool.pysayme.allow]
+"thirdlight/solver/kernels.py:wright_omega -> scipy.special:wrightomega" = "a scalar kernel compiled for the CPU and the GPU, where scipy.special cannot be called; tests/test_kernels.py holds it to scipy's value"
+"thirdlight/discharge/dbm.py:_filament -> thirdlight/discharge/filament.py:filament_potential" = "the array form of the scalar kernel: filament_potential is compiled per element pair on math.log, _filament evaluates the same closed form over (points, segments) arrays"
+"thirdlight/em/capacitance.py:_assemble -> thirdlight/em/inductance.py:_assemble" = "false positive, score 0.59: the two share only the symmetric prange fill; one fills potential coefficients with image terms, the other turn-weighted mutual inductances"
+"thirdlight/discharge/filament.py:_assemble_mixed -> thirdlight/discharge/filament.py:_assemble" = "false positive, score 0.71: the two share only the ground-image subtraction around different kernels, ring-to-segment and segment-to-segment"
+"tests/test_capacitance.py:ring_quadrature -> tests/test_dielectric.py:ring_field_quadrature.component" = "independent test oracles: direct quadrature of the ring potential and of the ring field, which share only the quad call and its normalisation"
+"tests/test_capacitance.py:ring_quadrature.integrand -> tests/test_dielectric.py:ring_field_quadrature.cube" = "independent test oracles: the integrands are 1/R and R^3 of the same ring distance"
 
 [tool.black]
 target-version = ["py312"]

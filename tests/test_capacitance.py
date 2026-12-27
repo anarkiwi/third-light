@@ -216,14 +216,6 @@ def test_reduce_sections_preserves_the_unit_potential_charge():
     )
 
 
-def test_reduce_sections_rejects_bad_groups():
-    matrix = np.zeros((4, 4))
-    with pytest.raises(ValueError, match="does not index"):
-        reduce_sections(matrix, np.zeros(3, dtype=int))
-    with pytest.raises(ValueError, match="contiguous"):
-        reduce_sections(matrix, np.array([0, 1, 0, 1]))
-
-
 def test_resonator_capacitance_rises_with_top_load_and_ground_plane():
     bare = replace(design(), top_load=None, ground_plane=False)
     loaded = replace(bare, top_load=TOP_LOAD)

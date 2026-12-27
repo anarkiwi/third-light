@@ -91,6 +91,11 @@ class Machine:  # pylint: disable=too-many-instance-attributes
         """Settled junction, coil and tank temperatures; see :mod:`thirdlight.thermal`."""
         return equilibrium(self, streamer, **kwargs)
 
+    def _air_breakout(self, kwargs):
+        """Breakout under the air conditions ``kwargs`` names, which it gives up."""
+        air = {k: kwargs.pop(k) for k in ("density", "surface") if k in kwargs}
+        return self.breakout(**air)
+
     def streamer(self, **kwargs):
         """Lumped streamer load for this machine, breaking out at the driven frequency.
 
@@ -98,10 +103,8 @@ class Machine:  # pylint: disable=too-many-instance-attributes
         :class:`~thirdlight.discharge.Streamer`; those naming air conditions go
         to :meth:`breakout`.
         """
-        air = {k: kwargs.pop(k) for k in ("density", "surface") if k in kwargs}
-        return Streamer(
-            breakout=self.breakout(**air), frequency=self.frequency, **kwargs
-        )
+        onset = self._air_breakout(kwargs)
+        return Streamer(breakout=onset, frequency=self.frequency, **kwargs)
 
     def channel(self, growth, **kwargs):
         """Tree-backed channel model for this machine; see :mod:`thirdlight.discharge.channel`.
@@ -109,9 +112,9 @@ class Machine:  # pylint: disable=too-many-instance-attributes
         Keyword arguments go to :class:`~thirdlight.discharge.TreeChannel`; those
         naming air conditions go to :meth:`breakout`.
         """
-        air = {k: kwargs.pop(k) for k in ("density", "surface") if k in kwargs}
+        onset = self._air_breakout(kwargs)
         return TreeChannel.from_design(
-            self.design, self.breakout(**air), self.frequency, growth, **kwargs
+            self.design, onset, self.frequency, growth, **kwargs
         )
 
     def run(

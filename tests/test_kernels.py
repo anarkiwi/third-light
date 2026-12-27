@@ -9,6 +9,7 @@ from scipy.optimize import brentq
 
 from test_propagator import CASES, FRACTIONS, series_rlc
 from thirdlight.solver import kernels
+from thirdlight.solver.batched import _split  # pylint: disable=protected-access
 from thirdlight.solver.propagator import (  # pylint: disable=protected-access
     Propagator,
     _phi_one,
@@ -32,12 +33,6 @@ def dispatch(request):
     return lambda k, *args: k(*args)
 
 
-def split(arrays):
-    """Real and imaginary parts of complex arrays stacked with the design last."""
-    stacked = np.stack(arrays, axis=-1)
-    return np.ascontiguousarray(stacked.real), np.ascontiguousarray(stacked.imag)
-
-
 class Batch:  # pylint: disable=too-many-instance-attributes
     """Eigen data, state and held input of several designs, packed design-major."""
 
@@ -47,10 +42,14 @@ class Batch:  # pylint: disable=too-many-instance-attributes
         self.p = u.shape[0]
         self.x = np.ascontiguousarray(x)
         self.u = np.ascontiguousarray(u)
-        self.lam_re, self.lam_im = split([q.eigen.lam for q in props])
-        self.basis_re, self.basis_im = split([q.eigen.basis for q in props])
-        self.inv_re, self.inv_im = split([q.eigen.inverse for q in props])
-        self.invb_re, self.invb_im = split([q.eigen.inverse_b for q in props])
+        self.lam_re, self.lam_im = _split([q.eigen.lam for q in props], np.float64)
+        self.basis_re, self.basis_im = _split(
+            [q.eigen.basis for q in props], np.float64
+        )
+        self.inv_re, self.inv_im = _split([q.eigen.inverse for q in props], np.float64)
+        self.invb_re, self.invb_im = _split(
+            [q.eigen.inverse_b for q in props], np.float64
+        )
         self.y_re, self.y_im = self.zeros(), self.zeros()
         self.ub_re, self.ub_im = self.zeros(), self.zeros()
         self.w_re, self.w_im = self.zeros(), self.zeros()

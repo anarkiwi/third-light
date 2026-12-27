@@ -253,14 +253,19 @@ def functional(n):
     return RNG.normal(size=n), 0.25
 
 
-@pytest.mark.parametrize("name", list(CASES))
-@pytest.mark.parametrize("cond_max", [1e8, 0.0])
-def test_evaluator_matches_the_advanced_functional(name, cond_max):
+def evaluator_case(name, cond_max):
+    """A case's propagator and step with a random state, input and functional."""
     a, b, step = CASES[name]
     propagator = Propagator.build(a, b, step, cond_max=cond_max)
     inputs = np.reshape(np.asarray(b, dtype=float), (len(a), -1)).shape[1]
     x, u = RNG.normal(size=len(a)), RNG.normal(size=inputs)
-    c, d = functional(len(a))
+    return propagator, step, x, u, functional(len(a))
+
+
+@pytest.mark.parametrize("name", list(CASES))
+@pytest.mark.parametrize("cond_max", [1e8, 0.0])
+def test_evaluator_matches_the_advanced_functional(name, cond_max):
+    propagator, step, x, u, (c, d) = evaluator_case(name, cond_max)
     value = propagator.evaluator(x, u, (c, d))
     for fraction in FRACTIONS:
         s = fraction * step
@@ -274,9 +279,5 @@ def test_evaluator_matches_the_advanced_functional(name, cond_max):
 @pytest.mark.parametrize("cond_max", [1e8, 0.0])
 def test_evaluator_starts_at_the_value_it_was_given(name, cond_max):
     """s = 0 returns the caller's own value, which is what a crossing brackets against."""
-    a, b, step = CASES[name]
-    propagator = Propagator.build(a, b, step, cond_max=cond_max)
-    inputs = np.reshape(np.asarray(b, dtype=float), (len(a), -1)).shape[1]
-    x, u = RNG.normal(size=len(a)), RNG.normal(size=inputs)
-    c, d = functional(len(a))
+    propagator, _, x, u, (c, d) = evaluator_case(name, cond_max)
     assert propagator.evaluator(x, u, (c, d))(0.0) == float(c @ x + d)

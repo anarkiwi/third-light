@@ -56,9 +56,10 @@ are resolved against the first secondary mode at load time. Key names avoid bare
 | `modes` | secondary eigenmodes carried into the time domain, 1–16 |
 | `tank.capacitance` | primary series capacitance, F |
 | `tank.tune` | in place of `capacitance`: primary resonance as a multiple of mode 1 |
-| `tank.resistance` | primary loop resistance including tank ESR, ohm |
+| `tank.resistance` | primary loop resistance including tank ESR, ohm; left out, it is the winding's and the leads' own AC resistance at the secondary's first mode plus the ESR, design.md 3.5a |
 | `tank.dissipation_factor` | tank capacitor DF, default 0. Its ESR, DF/(omega C) at the driven resonance, is separated out of `tank.resistance` for the loss ledger rather than added to it, and is capped at it |
 | `tank.inductance` | override the primary inductance taken from the geometry |
+| `tank.leads` | the pair of round leads to the primary, `length`, `spacing` between centres and `diameter`, m; their two-wire inductance adds to `tank.wiring` and their resistance joins a defaulted `tank.resistance` |
 | `tank.wiring` | inductance of the primary leads, H, default 0; in series with the primary, uncoupled to the secondary, and included when `tank.tune` sets the capacitance |
 | `bus.capacitance` | DC bus reservoir, F; omit for a stiff bus held at the driver's voltage |
 | `bus.resistance` | rectifier and mains series resistance, ohm; positive with a reservoir |

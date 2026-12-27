@@ -93,6 +93,10 @@ The trace's vertical scale is not published, so just its shape is compared:
 |---|---|---|---|---|---|---|---|
 | RMS misfit, % of peak | 5.2 | 3.1 | 2.3 | 1.9 | 2.1 | 3.7 | 8.4 |
 
+The copper of the primary's own turns comes to 0.023 ohm at 71.8 kHz by
+[design.md](design.md) 3.5a, a third of that 0.07 ohm. The rest is in the leads, the joints, the
+capacitors and the bridge, none of which the page describes well enough to compute.
+
 ## The 57 V test
 
 The builder measured 59 A peak after about 3.5 cycles at 57 V. The model with its secondary in

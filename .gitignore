@@ -9,3 +9,4 @@ coverage.xml
 .numba_cache/
 artifacts/
 .gateburner/
+.venv/

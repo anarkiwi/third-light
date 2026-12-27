@@ -306,8 +306,21 @@ class Twin:
         """Nominal integration step, the finer of the two machines'."""
         return min(self.a.step, self.b.step)
 
-    def run(self, duration, step=None, load=None, x0=None):
-        """Simulate ``duration`` seconds; see :func:`~thirdlight.solver.simulate_pair`."""
+    def run(
+        self,
+        duration,
+        step=None,
+        load=None,
+        x0=None,
+        streamers=(None, None),
+        lengths=(0.0, 0.0),
+        rng=None,
+    ):
+        """Simulate ``duration`` seconds; see :func:`~thirdlight.solver.simulate_pair`.
+
+        ``streamers`` holds each tower's channel model, as :meth:`Machine.streamer`
+        makes one, or None for a tower without; ``lengths`` seeds them.
+        """
         drivers = (self.a.driver, self.b.driver)
         return simulate_pair(
             self.network,
@@ -317,4 +330,7 @@ class Twin:
             load,
             x0,
             self.polarity,
+            streamers,
+            lengths,
+            rng,
         )

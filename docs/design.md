@@ -987,6 +987,23 @@ tower's events, so a tower far from its neighbour repeats its lone run to
 rounding while its bridge is driven and to the step through a ring-down that
 re-enters conduction.
 
+Each tower may carry a channel of §3.4 on its own top node: its own series R-C
+branch to ground, length state, breakout margin and capacitance levels. The
+branch is added to a tower before the towers are joined, because the current it
+draws is part of the rate J its top would move at alone, and the branch between
+the tops is solved against that. A stage of the pair is then one level per
+tower, and since a pair has twenty-five bridge states and visits few of them at
+any level, a stage's propagators are built as they are first stepped in. With
+one mode an identical pair's channels are, tower for tower, the lone machine's
+on its branch capacitance, to rounding. With more they are that to about a
+hundredth at a coupling of a tenth: the branch is a capacitor on the top node
+and forces every mode, where the lone machine with it folded into mode 1 leaves
+the higher modes as they were. Far apart each tower grows the channel it grows
+alone to first order in the step and not to rounding, a channel growing on the
+top voltage held over an interval and a pair's intervals being cut by either
+tower's events. A tower's breakout margin is its own electrode's and does not
+see its neighbour, and each channel goes to ground: none joins the two.
+
 ## 4. Package layout
 
 ```
@@ -1142,6 +1159,9 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Pair energy | a lossless two-mode pair's stored energy, the branch included; a driven pair's bus energy against dissipation and storage | 1e-10; 1e-4, and 1e-5 at a quarter step, as a lone run |
 | Pair locking in the time domain | the peak share a cold tower takes from its neighbour against coupling^2 / (coupling^2 + detune^2), and 1/2 against the locking criterion | first order in the coupling |
 | Start polarity | the gate sequence and the limiter's stop under a mirrored script | exact |
+| Channels on an identical pair | each tower against a lone machine on c/(1 -+ c p12) under the same channel model: one mode; two modes | 1e-9 at every bridge event; 1e-2 on the peaks, lands at 6e-3, the towers mirrored to 1e-9 |
+| Channels on a decoupled pair | unlike towers with unlike channels, and one without, each against its lone run | 1e-4 on the length, lands at 2e-5 and falls with the step |
+| Pair energy with channels | bus energy against dissipation and storage, both channels and their level changes included | 1e-4, and 1e-5 at a quarter step |
 
 ## 6. Engineering constraints
 
@@ -1242,7 +1262,8 @@ black, pylint; the ngspice executable for circuit cross-checks.
 8. Two driven coils in the time domain. Done; §3.8. The pairing is one branch on
    the two top nodes and no new integrator: the two machines' state spaces are
    joined once, and the interval loop that steps a lone machine steps both
-   bridges under their own drivers. What a pair does not carry is in §7.1.
+   bridges under their own drivers. Each tower takes its own channel model.
+   What a pair does not carry is in §7.1.
 
 ### 7.1 Open
 
@@ -1260,9 +1281,9 @@ Each item is listed here and nowhere else in this roadmap.
   circuit's own step count being what a finer channel costs. A batched one waits for a use.
 - **A spark whose load follows its voltage.** It is a study, [spark_load.md](spark_load.md), and
   not a channel model: some half cycles do not settle and no measured burst has tested it.
-- **Pairs.** No channel joins the two electrodes, a tower of a pair carries no streamer and its
-  breakout does not see its neighbour, and neither the thermal cycle nor the batched stepper takes
-  a pair.
+- **Pairs.** No channel joins the two electrodes, a tower's breakout does not see its neighbour,
+  and neither the settled operating point, the thermal cycle nor the batched stepper takes a pair.
+  A grown channel on a tower goes through the same seam and is unchecked.
 - **The coils' disagreements** with what was published are in [findings.md](findings.md).
 
 ## 8. Existing tools surveyed

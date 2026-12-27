@@ -130,6 +130,8 @@ twin.pair                           # the cold Pair of the two machines
 result = twin.run(200e-6)           # two bridges and drivers, every mode, one time base
 result.a.primary_current, result.b.top_voltage   # each tower's own Result
 result.energy                       # both towers and the capacitance between them
+sparks = twin.run(200e-6, streamers=(machine.streamer(), other_machine.streamer()))
+sparks.length, sparks.streamer_power   # per tower, as sparks.a.length and sparks.b.length
 Twin(machine, other_machine, 1.2, polarity=(1, 1))   # started in phase
 ```
 

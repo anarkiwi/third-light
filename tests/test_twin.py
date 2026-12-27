@@ -11,7 +11,7 @@ from test_machine import SPEC
 from test_stepping import BLOCKED, IDEAL, driver
 
 from thirdlight import pair
-from thirdlight.circuit import Tank, from_modes, join, tune, with_streamer
+from thirdlight.circuit import Tank, from_modes, join, tune
 from thirdlight.control import Interrupter, Limiter, Melody
 from thirdlight.machine import Machine
 from thirdlight.secondary import Modes
@@ -67,7 +67,11 @@ def switchings(result):
     return np.flatnonzero(np.diff(result.gate)) + 1
 
 
-def assert_follows(result, reference, sign=1.0, until=math.inf, rel=1e-9):
+SERIES = ("primary_current", "top_voltage", "tank_voltage")
+SPARK = (*SERIES, "streamer_current")
+
+
+def assert_follows(result, reference, sign=1.0, until=math.inf, rel=1e-9, names=SERIES):
     """A tower is ``sign`` times a lone run wherever that run's bridge changes state.
 
     The two runs share no sample grid, a step being measured from the last
@@ -81,7 +85,7 @@ def assert_follows(result, reference, sign=1.0, until=math.inf, rel=1e-9):
     instants = reference.t[events]
     index = np.searchsorted(result.t, instants * (1.0 - rel))
     assert np.abs(result.t[index] - instants).max() < rel * reference.t[-1]
-    for name in ("primary_current", "top_voltage", "tank_voltage"):
+    for name in names:
         got, want = getattr(result, name), getattr(reference, name)
         assert np.abs(got[index] - sign * want[events]).max() < rel * np.abs(want).max()
     ours, theirs = switchings(result), switchings(reference)
@@ -110,13 +114,14 @@ def detuned():
 
 
 def branch(base, sign, coefficient):
-    """``base`` with its mode on the pair's branch capacitance c / (1 + sign c p12).
+    """``base`` with mode 1 on the pair's branch capacitance c / (1 + sign c p12).
 
     The network is rebuilt through ``from_modes`` at the branch frequency, with
     the modal Q restated so the loop resistance is the one ``base`` carries.
     """
     net, eigen = base.network, base.eigen
-    c_m = eigen.c_m / (1.0 + sign * eigen.c_m * coefficient)
+    c_m = eigen.c_m.copy()
+    c_m[0] /= 1.0 + sign * c_m[0] * coefficient
     f = eigen.f * np.sqrt(eigen.c_m / c_m)
     ladder = np.diagonal(net.inductances)
     reduced = from_modes(
@@ -218,11 +223,8 @@ def test_a_load_on_one_top_node_drains_the_pair_through_it():
     assert 0.05 < lost / held.energy[0] < 0.95
 
 
-def test_a_join_refuses_what_it_cannot_carry():
-    """A streamer branch is one tower's alone, and the top nodes must store energy."""
-    plain = tower()
-    with pytest.raises(ValueError, match="streamer"):
-        joined(with_streamer(plain, 1e5, 1e-12), plain)
+def test_a_join_refuses_top_nodes_that_store_no_energy():
+    """The branch between the tops may not make the pair's stored energy indefinite."""
     stiff = tower((L_TOP, L_TOP), (C_TOP, 0.01 * C_TOP))
     with pytest.raises(ValueError, match="indefinite"):
         joined(stiff, stiff, 0.5 / C_TOP)
@@ -323,3 +325,104 @@ def test_a_cold_identical_twin_rings_at_the_pair_split(single):
     for signal, frequency in zip((tops[0] - tops[1], tops[0] + tops[1]), damped):
         assert fit(result.t, signal, frequency, decay)[1] < 1e-9
     assert split[0] < quiet.frequency < split[1]
+
+
+@pytest.mark.parametrize("polarity", [(1, -1), (1, 1)], ids=["antiphase", "in phase"])
+def test_an_identical_pair_s_sparks_are_the_lone_machine_s_on_its_branch(
+    single, polarity
+):
+    """Each tower breaks out and grows the channel a lone machine on c / (1 +- c p12) does.
+
+    One mode makes the reduction exact: the channel is on its own top node, whose
+    potential the branch capacitance alone decides.
+    """
+    streamer = single.streamer()
+    twin = pair.Twin(single, single, 0.8, polarity)
+    sign = polarity[0] * polarity[1]
+    result = twin.run(200e-6, streamers=(streamer, streamer))
+    reference = branch(single, sign, twin.pair.coefficient).run(
+        200e-6, step=twin.step, streamer=streamer
+    )
+    assert reference.length[0] == 0.0 and reference.length.max() > 1.0
+    assert_follows(result.a, reference, names=SPARK)
+    assert_follows(result.b, reference, sign, names=SPARK)
+    for own in (result.a, result.b):
+        assert own.length.max() == pytest.approx(reference.length.max(), rel=1e-9)
+        assert own.channel_state == pytest.approx(reference.channel_state, rel=1e-9)
+        assert own.dissipation == pytest.approx(reference.dissipation, rel=1e-9)
+    assert result.length.shape == result.streamer_power.shape == (len(result), 2)
+    assert np.array_equal(result.length[:, 1], result.b.length)
+    assert np.array_equal(result.streamer_power[:, 0], result.a.streamer_power)
+
+
+@pytest.mark.parametrize("polarity", [(1, -1), (1, 1)], ids=["antiphase", "in phase"])
+def test_higher_modes_meet_the_branch_at_the_top_node_and_not_in_mode_1(polarity):
+    """With two modes the mode-1 branch reduction holds to 1 %, the towers mirrored exactly.
+
+    The branch is a capacitor on the top node, which every mode is forced by; a
+    lone machine with it folded into mode 1 misses what it does to the second.
+    """
+    base = machine()
+    streamer = base.streamer()
+    twin = pair.Twin(base, base, 0.8, polarity)
+    sign = polarity[0] * polarity[1]
+    result = twin.run(200e-6, streamers=(streamer, streamer))
+    reference = branch(base, sign, twin.pair.coefficient).run(
+        200e-6, step=twin.step, streamer=streamer
+    )
+    for name in ("length", "top_voltage", "primary_current"):
+        got, want = (np.abs(getattr(run, name)).max() for run in (result.a, reference))
+        assert got == pytest.approx(want, rel=1e-2)
+        assert got != pytest.approx(want, rel=1e-5)
+    peak = np.abs(result.a.top_voltage).max()
+    assert (
+        np.abs(result.b.top_voltage - sign * result.a.top_voltage).max() < 1e-9 * peak
+    )
+    assert result.b.length == pytest.approx(result.a.length, rel=1e-9)
+
+
+def test_sparking_towers_far_apart_run_as_their_own_machines(towers):
+    """Unlike towers with unlike channels, and a tower without one, each as it runs alone.
+
+    A channel grows on the top voltage held over an interval, first order in it,
+    and a pair's intervals are cut by either tower's events: the lengths agree
+    to that and not to rounding, closer at a finer step.
+    """
+    twin = pair.Twin(*towers, 1e4)
+    models = towers[0].streamer(), towers[1].streamer(resistance=1.0e5)
+    misses = []
+    for divisor in (1, 4):
+        step = twin.step / divisor
+        result = twin.run(120e-6, step=step, streamers=models)
+        for own, base, model in zip((result.a, result.b), towers, models):
+            lone = base.run(120e-6, step=step, streamer=model)
+            length = np.interp(lone.t, own.t, own.length)
+            misses.append(np.abs(length - lone.length).max() / lone.length.max())
+            assert own.input_energy == pytest.approx(lone.input_energy, rel=1e-4)
+            assert own.network.streamer[0] == model.resistance
+    assert max(misses) < 1e-4
+    assert max(misses[2:]) < 0.5 * max(misses[:2])
+    assert result.a.length.max() > 1.1 * result.b.length.max() > 0.5
+    bare = twin.run(120e-6, step=step, streamers=(models[0], None))
+    assert bare.b.network.streamer is None and not bare.b.length.any()
+    assert bare.b.channel_state is None
+    assert bare.a.length.max() == pytest.approx(result.a.length.max(), rel=1e-4)
+
+
+@pytest.mark.parametrize("divisor,tol", [(1, 1e-4), (4, 1e-5)])
+def test_the_energy_ledger_closes_around_a_pair_and_both_its_channels(
+    towers, divisor, tol
+):
+    """Bus energy in is what the towers and their channels dissipate and the pair stores."""
+    twin = pair.Twin(*towers, 0.8)
+    models = towers[0].streamer(), towers[1].streamer(resistance=1.0e5)
+    result = twin.run(
+        80e-6, step=twin.step / divisor, streamers=models, lengths=(0.05, 0.1)
+    )
+    stored = result.energy[-1] - result.energy[0]
+    residual = result.input_energy - result.dissipation - stored
+    assert abs(residual) < tol * result.input_energy
+    for own in (result.a, result.b):
+        channel = own.channel_energies.sum() + own.loss[-1]
+        assert channel > 0.05 * own.dissipation
+        assert own.loss[-1] > 0.0 and np.ptp(own.channel) > 0.0

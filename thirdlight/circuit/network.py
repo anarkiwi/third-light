@@ -373,23 +373,23 @@ class Joint:
         tops = [net.top_voltage(part) for net, part in zip(self.towers, self.split(x))]
         return np.stack(tops, axis=-1)
 
-    def energy(self, x):
-        """Stored energy of the two towers and of :attr:`external` between their tops."""
-        own = sum(net.energy(part) for net, part in zip(self.towers, self.split(x)))
-        top = self.top_voltage(x)
-        return own + 0.5 * np.einsum("...i,ij,...j->...", top, self.external, top)
+    def between(self, tops):
+        """Energy :attr:`external` stores at the two top potentials ``tops``, J."""
+        return 0.5 * np.einsum("...i,ij,...j->...", tops, self.external, tops)
+
+    def over(self, towers):
+        """The same pairing over ``towers``, as where each has gained a channel branch."""
+        return _couple(tuple(towers), self.external)
 
 
-def join(first, second, capacitance):
-    """Joint state space of two networks whose top nodes share a Maxwell matrix.
+def _couple(towers, external):
+    """Joint of two networks whose top nodes share the capacitance ``external``.
 
-    ``capacitance`` less the towers' own mode-1 c_m is an external branch on
-    the two top nodes, drawing i = E dV/dt from them. A top-node current forces
-    every mode alike, so each modal row gains -i / c_m, with dV/dt solved for.
+    It draws i = E dV/dt from the two top nodes. A top-node current forces every
+    mode alike, so each modal row gains -i / c_m, with dV/dt solved for. A
+    tower's channel branch is on its own top node and enters dV/dt with its modes.
     """
-    towers = (first, second)
-    if any(net.streamer is not None for net in towers):
-        raise ValueError("a joined network carries no streamer branch")
+    first, second = towers
     cut, size, inputs = first.size, first.size + second.size, first.b.shape[-1]
     a = np.zeros((STATES, STATES, size, size))
     b = np.zeros((STATES, STATES, size, 2 * inputs))
@@ -402,14 +402,22 @@ def join(first, second, capacitance):
         modal = slice(start + net.loops + 1, start + 2 * net.loops)
         top[k, modal] = 1.0
         sink[modal, k] = -1.0 / net.capacitances[1:]
-    own = np.diag([net.capacitances[1] for net in towers])
-    external = np.asarray(capacitance, dtype=float) - own
     stiffness = -top @ sink
     if np.linalg.eigvalsh(np.linalg.inv(stiffness) + external).min() <= 0.0:
         raise ValueError("the joined top nodes' stored energy is indefinite")
     current = external @ np.linalg.inv(np.eye(2) + stiffness @ external) @ top
     mix = np.eye(size) + sink @ current
     return Joint(a=mix @ a, b=mix @ b, towers=towers, external=external)
+
+
+def join(first, second, capacitance):
+    """Joint state space of two networks whose top nodes share a Maxwell matrix.
+
+    ``capacitance`` less the towers' own mode-1 c_m is the external branch
+    :func:`_couple` puts on the two top nodes, §3.8 of docs/design.md.
+    """
+    own = np.diag([net.capacitances[1] for net in (first, second)])
+    return _couple((first, second), np.asarray(capacitance, dtype=float) - own)
 
 
 def tune(primary_inductance, frequency, ratio=1.0):

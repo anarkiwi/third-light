@@ -177,7 +177,18 @@ class PairResult:
     @property
     def energy(self):
         """Stored energy of both towers and of the capacitance between them, J."""
-        return self.network.energy(np.concatenate((self.a.x, self.b.x), axis=-1))
+        tops = np.stack((self.a.top_voltage, self.b.top_voltage), axis=-1)
+        return self.a.energy + self.b.energy + self.network.between(tops)
+
+    @property
+    def length(self):
+        """Spark length of each tower's channel, on a trailing axis, m."""
+        return np.stack((self.a.length, self.b.length), axis=-1)
+
+    @property
+    def streamer_power(self):
+        """Power each tower's channel resistance dissipates, on a trailing axis, W."""
+        return np.stack((self.a.streamer_power, self.b.streamer_power), axis=-1)
 
     @property
     def input_energy(self):
@@ -273,91 +284,143 @@ def _horizon(seq, t, step, duration, schedule, edge):
     return min(limit - t, step)
 
 
-def _propagators(network, step):
-    """Propagator of each bridge state of a network, one axis per bridge."""
-    props = np.empty(network.a.shape[:-2], dtype=object)
-    for rows in np.ndindex(props.shape):
-        props[rows] = Propagator.build(network.a[rows], network.b[rows], step)
-    return props
+class _Propagators:
+    """Propagator of each bridge state of a network, built when first stepped in.
+
+    Indexed by one bridge state per bridge. A pair has twenty-five and a run
+    visits few of them, at every channel level it passes through.
+    """
+
+    def __init__(self, network, step):
+        self.network, self.step, self.built = network, step, {}
+
+    def __getitem__(self, rows):
+        if rows not in self.built:
+            self.built[rows] = Propagator.build(
+                self.network.a[rows], self.network.b[rows], self.step
+            )
+        return self.built[rows]
+
+
+def _towers(network):
+    """The towers of a network: a pair's two, or the lone network itself."""
+    return getattr(network, "towers", (network,))
 
 
 class _Channel:  # pylint: disable=too-many-instance-attributes
-    """A channel model's state, and the network stage its level calls for.
+    """Each tower's channel model and state, and the network stage their levels call for.
 
-    The model owns its state and quantises it into levels whose capacitance and
-    resistance the branch is built at, so a run visits a few hundred stages and
-    revisits them as the channel decays; each is diagonalised once and kept.
-    Without a model this is the one stage the network was handed in.
+    A model owns its state and quantises it into levels whose capacitance and
+    resistance its tower's branch is built at, so a run visits a few hundred
+    stages and revisits them as the channels decay; each is built once and kept.
     """
 
-    def __init__(self, network, step, model, seed=0.0, rng=None):
-        self.model = model
-        self.step = step
-        self.base = network
+    def __init__(self, network, step, models, seeds, rng=None):
+        self.models, self.step, self.base = models, step, network
         self.stages = {}
-        self.state = None if model is None else model.initial(seed, rng)
-        self.loss = 0.0
-        self.level = 0 if model is None else model.level(self.state)
-        self.network, self.props = self.stage(self.level)
+        self.states = [
+            None if model is None else model.initial(seed, rng)
+            for model, seed in zip(models, seeds)
+        ]
+        self.loss = [0.0] * len(models)
+        self.levels = self.quantised()
+        self.network, self.props = self.stage(self.levels)
+        sizes = [net.size for net in _towers(self.network)]
+        self.cuts = np.concatenate(([0], np.cumsum(sizes)))
 
-    def stage(self, level):
-        """The (network, propagators) pair of a quantised channel level."""
-        if self.model is None:
-            return self.base, _propagators(self.base, self.step)
-        if level not in self.stages:
-            grown = with_streamer(
-                self.base,
-                self.model.resistance_at(level),
-                self.model.capacitance_at(level),
-            )
-            self.stages[level] = (grown, _propagators(grown, self.step))
-        return self.stages[level]
+    @property
+    def live(self):
+        """Whether any tower carries a channel."""
+        return any(model is not None for model in self.models)
+
+    def quantised(self):
+        """The level of each tower's present state, 0 where it has no channel."""
+        return tuple(
+            0 if model is None else model.level(state)
+            for model, state in zip(self.models, self.states)
+        )
+
+    def stage(self, levels):
+        """The (network, propagators) pair of the towers' quantised channel levels."""
+        if levels not in self.stages:
+            towers = [
+                (
+                    net
+                    if model is None
+                    else with_streamer(
+                        net, model.resistance_at(level), model.capacitance_at(level)
+                    )
+                )
+                for net, model, level in zip(_towers(self.base), self.models, levels)
+            ]
+            joint = isinstance(self.base, Joint)
+            grown = self.base.over(towers) if joint else towers[0]
+            self.stages[levels] = (grown, _Propagators(grown, self.step))
+        return self.stages[levels]
+
+    def _branch(self, item):
+        """One element of each tower's branch, zero where it has no channel."""
+        return [
+            0.0 if model is None else net.streamer[item]
+            for model, net in zip(self.models, _towers(self.network))
+        ]
 
     @property
     def length(self):
-        """Scalar spark length of the present state, what a photograph measures, m."""
-        return 0.0 if self.model is None else self.model.extent(self.state)
+        """Scalar spark length of each present state, what a photograph measures, m."""
+        return [
+            0.0 if model is None else model.extent(state)
+            for model, state in zip(self.models, self.states)
+        ]
 
     @property
     def capacitance(self):
-        """Channel capacitance the network is presently built at, F."""
-        return 0.0 if self.model is None else self.network.streamer[1]
+        """Channel capacitance each tower is presently built at, F."""
+        return self._branch(1)
 
     @property
     def resistance(self):
-        """Channel resistance the network is presently built at, ohm."""
-        return 0.0 if self.model is None else self.network.streamer[0]
+        """Channel resistance each tower is presently built at, ohm."""
+        return self._branch(0)
 
     def retune(self, x):
-        """Rebuild at the present length's level, and return the state it leaves.
+        """Rebuild at the present states' levels, and return the state that leaves.
 
         A channel that has grown carries its charge into the longer channel, so
         q is continuous across the change and the voltage falls; one that has
         cooled takes the charge of the part that recombined with it, so the
-        voltage is what carries over. Either way the stored energy falls, by the
-        work of extending the channel or with the charge the cooled part removed,
-        and neither direction creates any.
+        voltage is what carries over. Neither direction creates energy.
         """
-        if self.model is None or self.model.level(self.state) == self.level:
+        levels = self.quantised()
+        if levels == self.levels:
             return x
         before = self.capacitance
-        self.level = self.model.level(self.state)
-        self.network, self.props = self.stage(self.level)
-        after = self.capacitance
+        moved = [new != old for new, old in zip(levels, self.levels)]
+        self.levels = levels
+        self.network, self.props = self.stage(levels)
         x = x.copy()
-        stored = 0.5 * before * x[-1] ** 2
-        if after > before:
-            x[-1] *= before / after
-        self.loss += stored - 0.5 * after * x[-1] ** 2
+        for k, after in enumerate(self.capacitance):
+            if not moved[k]:
+                continue
+            at = self.cuts[k + 1] - 1
+            stored = 0.5 * before[k] * x[at] ** 2
+            if after > before[k]:
+                x[at] *= before[k] / after
+            self.loss[k] += stored - 0.5 * after * x[at] ** 2
         return x
 
     def grow(self, x, voltage, dt):
-        """Advance the state over ``dt`` with the top voltage held at ``voltage``."""
-        if self.model is None:
+        """Advance each state over ``dt`` with its top voltage held at ``voltage``."""
+        if not self.live:
             return
-        margin = self.model.breakout.margin(self.network.voltages(x)[1:])
-        current = float(self.network.streamer_current(x))
-        self.state = self.model.advance(self.state, voltage, margin, dt, current)
+        tops = np.atleast_1d(voltage)
+        for k, (model, net) in enumerate(zip(self.models, _towers(self.network))):
+            if model is None:
+                continue
+            part = x[self.cuts[k] : self.cuts[k + 1]]
+            margin = model.breakout.margin(net.voltages(part)[1:])
+            current = float(net.streamer_current(part))
+            self.states[k] = model.advance(self.states[k], tops[k], margin, dt, current)
 
 
 class _Drive:  # pylint: disable=too-many-instance-attributes
@@ -429,7 +492,7 @@ def _march(channel, drives, duration, step, x, load):
     t, history = 0.0, []
     network = channel.network
     rows = [0] * len(drives)
-    loaded = load is not None or channel.model is not None
+    loaded = load is not None or channel.live
     while True:
         for drive in drives:
             drive.edge = _synchronise(drive.seq, t, drive.edge, drive.schedule)
@@ -453,7 +516,7 @@ def _march(channel, drives, duration, step, x, load):
                 u.copy(),
                 channel.length,
                 channel.capacitance,
-                channel.loss,
+                list(channel.loss),
                 channel.resistance,
                 [drive.sense for drive in drives],
             )
@@ -502,10 +565,10 @@ def _result(columns, k, network, x, channel_state=None):
         state=rows[:, k],
         u=inputs[:, k * port : (k + 1) * port],
         network=network,
-        length=lengths,
-        channel=channels,
-        loss=losses,
-        resistance=ohmic,
+        length=lengths[:, k],
+        channel=channels[:, k],
+        loss=losses[:, k],
+        resistance=ohmic[:, k],
         sense=held[:, k],
         channel_state=channel_state,
     )
@@ -533,35 +596,48 @@ def simulate(
     with what the last burst left behind. A grown channel takes ``rng``, which is
     the whole of its randomness, so a run at a fixed seed repeats exactly.
     """
-    channel = _Channel(network, step, streamer, length0, rng)
+    channel = _Channel(network, step, (streamer,), (length0,), rng)
     x = np.zeros(channel.network.size)
     if x0 is not None:
         x[: len(x0)] = x0
     drives = [_Drive(network, driver, duration, len(x))]
     columns = _march(channel, drives, duration, step, x, load)
-    return _result(columns, 0, channel.network, columns[1], channel.state)
+    return _result(columns, 0, channel.network, columns[1], channel.states[0])
 
 
 def simulate_pair(
-    network, drivers, duration, step, load=None, x0=None, polarity=(1, -1)
+    network,
+    drivers,
+    duration,
+    step,
+    load=None,
+    x0=None,
+    polarity=(1, -1),
+    streamers=(None, None),
+    lengths=(0.0, 0.0),
+    rng=None,
 ):
     """Run the two towers of a :class:`~thirdlight.circuit.Joint` under their own drivers.
 
-    ``polarity`` signs each driver's seed pulse, so (1, -1) starts the towers
-    in antiphase and (1, 1) in phase. ``load`` maps ``(t, tops)`` to the two
-    top-node currents, and ``x0`` holds each tower's initial state.
+    ``polarity`` signs each driver's seed pulse, (1, -1) antiphase and (1, 1) in
+    phase. ``load`` maps ``(t, tops)`` to the two top-node currents, and ``x0``
+    holds each tower's initial state. ``streamers`` puts a channel model on
+    either tower's top node, seeded with ``lengths``, as :func:`simulate` does.
     """
-    offsets = (0, network.towers[0].size)
+    channel = _Channel(network, step, tuple(streamers), lengths, rng)
     drives = [
-        _Drive(net, driver, duration, network.size, k, offsets[k], polarity[k])
+        _Drive(net, driver, duration, channel.cuts[-1], k, channel.cuts[k], polarity[k])
         for k, (net, driver) in enumerate(zip(network.towers, drivers))
     ]
-    x = np.zeros(network.size)
-    for at, part in zip(offsets, x0 or ()):
+    x = np.zeros(channel.cuts[-1])
+    for at, part in zip(channel.cuts, x0 or ()):
         x[at : at + len(part)] = part
-    columns = _march(_Channel(network, step, None), drives, duration, step, x, load)
+    columns = _march(channel, drives, duration, step, x, load)
+    final = channel.network
     towers = [
-        _result(columns, k, net, part)
-        for k, (net, part) in enumerate(zip(network.towers, network.split(columns[1])))
+        _result(columns, k, net, part, state)
+        for k, (net, part, state) in enumerate(
+            zip(final.towers, final.split(columns[1]), channel.states)
+        )
     ]
-    return PairResult(*towers, network=network)
+    return PairResult(*towers, network=final)

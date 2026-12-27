@@ -18,7 +18,6 @@ from thirdlight.discharge.filament import (
     self_potential_segment,
 )
 from thirdlight.em.capacitance import potential_matrix
-from thirdlight.geometry import Sphere, Toroid
 
 _FOUR_PI_EPS0 = 4.0 * math.pi * epsilon_0
 _GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))
@@ -82,20 +81,10 @@ def _rotation(direction, plane):
 
 def interior(bodies, points):
     """Mask of the points inside any of ``bodies``, exact for the top-load shapes."""
-    inside = np.zeros(points.shape[0], dtype=bool)
     radial = np.hypot(points[:, 0], points[:, 1])
-    for body in bodies:
-        if isinstance(body, Sphere):
-            gap = np.hypot(radial, points[:, 2] - body.height) - body.radius
-        elif isinstance(body, Toroid):
-            gap = (
-                np.hypot(radial - body.major_radius, points[:, 2] - body.height)
-                - body.minor_radius
-            )
-        else:
-            raise TypeError(f"no interior test for {type(body).__name__}")
-        inside |= gap < 0.0
-    return inside
+    circles = np.array([c for body in bodies for c in body.circles]).reshape(-1, 3)
+    gap = np.hypot(radial[:, None] - circles[:, 0], points[:, 2:3] - circles[:, 1])
+    return np.any(gap < circles[:, 2], axis=1)
 
 
 class BorderedCholesky:
@@ -294,8 +283,8 @@ class Discharge:  # pylint: disable=too-many-instance-attributes
     def prune(self, count):
         """Drop the node suffix beyond ``count``, keeping every parent before its child.
 
-        Growth appends, so the survivors are a prefix of the factor as well as of
-        the tree: the factor truncates, the pool loses the candidates its own
+        The kept nodes are a prefix of both the tree and the factor, nodes being
+        stored in growth order: the factor truncates, the pool loses the candidates its own
         node no longer exists at and the columns of the dropped segments, and
         nothing is refactorised or recomputed.
         """

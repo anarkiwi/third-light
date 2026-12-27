@@ -1,6 +1,7 @@
 """The DRSSTC 3 example against its builder's measurements; see docs/drsstc3.md."""
 
 import runpy
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -23,13 +24,23 @@ def coil():
     return Machine.from_yaml("examples/drsstc3.yaml")
 
 
-@pytest.mark.parametrize("toroid, measured", [(False, 143.3e3), (True, 79.9e3)])
-def test_the_secondary_resonates_where_it_was_measured(study, toroid, measured):
+@pytest.mark.parametrize(
+    "parts, measured, rel",
+    [(0, 143.3e3, 0.002), (1, 79.9e3, 0.015), (2, 79.9e3, 0.025)],
+)
+def test_the_secondary_resonates_where_it_was_measured(study, parts, measured, rel):
+    """Bare, and under its toroids; the second one carries the model away from the coil."""
     spec = {k: v for k, v in io.load(study["SPEC"]).items() if k in study["GEOMETRY"]}
-    if not toroid:
-        del spec["top_load"]
+    spec["top_load"] = spec["top_load"][:parts]
     found = resonance(Design.from_dict(spec), modes=1).f[0]
-    assert found == pytest.approx(measured, rel=0.02)
+    assert found == pytest.approx(measured, rel=rel)
+    assert found < 1.001 * measured
+
+
+def test_the_second_toroid_lowers_the_resonance_by_under_a_percent(kit):
+    both = resonance(kit.design, modes=1).f[0]
+    main = replace(kit.design, top_load=kit.design.top_load[:1])
+    assert 0.005 < 1.0 - both / resonance(main, modes=1).f[0] < 0.01
 
 
 def test_the_driven_primary_runs_at_the_frequency_on_the_scope(study):

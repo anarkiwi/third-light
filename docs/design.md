@@ -47,7 +47,8 @@ detailed plasma chemistry.
 1. Discretise secondary into N sections (N = 50–400), each a ring at radius
    a_k, height z_k, carrying n_k turns. Primary: one ring per turn (flat spiral,
    helical, conical). Top load: toroid or sphere surface as rings; breakout
-   point as a small sphere on the same node. A conductor enters the self terms
+   point as a small sphere on the same node; a top load of several parts or of
+   wire is §3.1b. A conductor enters the self terms
    only through the self geometric mean distance of its cross-section, so a
    rectangular primary strap is the round wire of radius exp(-3/2)(w + t)
    (Rosa [28]), exact as t/w -> 0 and 0.25 % low at worst; which side is w and which
@@ -127,6 +128,30 @@ field to Medhurst's 3.41 with it.
 Mode 1 converges to 0.1 % by 200 sections. Higher modes converge more slowly —
 the 4th is still 6 % short of the uniform-line 1:3:5:7 ratio at 400 sections —
 which sets the section count needed for the M = 4..16 modal reduction of §3.3.
+
+### 3.1b Electrodes of more than one part
+
+The top node carries a list of coaxial parts: toroids, spheres and cages of round wire. Each
+is discretised into rings as before and all of them share the top node, so nothing downstream
+of the ring list changes and a list of one part is that part bit for bit. Clearances between
+parts, the breakout and the winding are taken from each part's meridian circles.
+
+A cage is rings of wire on an envelope, each wire one ring of the charge solve with its own
+radius. Wires of radius r at a spacing s screen as a solid surface set back by
+(s/2π) ln(s/2πr) behind them, Maxwell's grid, so at r = s/2π the cage's capacitance is its
+envelope's and a thinner wire's is a smaller envelope's. One ring alone is a thin torus.
+
+A ring of the charge solve gives a wire only its mean field q/(ε0 A). A thin wire standing in
+a field E across it carries that mean plus 2E cos θ around its section, so its peak is the
+mean plus twice the field across it: that of every other ring and image at the wire's centre,
+and of its own curvature, q (ln(8a/r) − 3/2)/(8π²ε0a²) for a wire bent to a radius a. That
+is the field Peek's threshold is tested against on a cage's wires, at the wire's own radius,
+so a grid screening one side carries 1 + s/(2πr) of the field it screens and a ring standing
+off a toroid's rim breaks out first. A breakout given as a ring is the same part. The grown
+channel of §3.4c roots on the rim of the outermost part where there is no point.
+
+Everything stays axisymmetric: a cage of straight bars, a spiral, or a point to one side is
+not this.
 
 ### 3.2 Time domain: piecewise-LTI exponential integrator
 
@@ -1187,6 +1212,12 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Between-burst carryover | the state a run leaves against the extent it reports, a length or a tree; the burst the cooled tree seeds | exact; a longer settled extent |
 | Grown spark length vs power | published DRSSTC k = 1.2..2.1 in/sqrt(W) [12], [13], [14], over a process pool | k falling 1.23, 0.85, 0.65 and so below the band; exponent under 0.30, 3.4e |
 | Grown channel in three dimensions | the segment collection against the tree's own endpoints and charges, the ring collection against the electrode | exact |
+| Top load of one part | a list of one toroid against the toroid alone | bit for bit |
+| Cage capacitance | 4, 8 and 64 wires of radius s/2π on a toroid against the solid toroid | falling; 5e-4 rel at 64 |
+| Thin cage | 64 wires of radius 0.05 and 0.02 of their spacing against the toroid set back by (s/2π) ln(s/2πr) | 5e-4 rel |
+| Thin ring field | `wire_field` of one ring against a toroid of 1024 bands, r/a from 0.005 to 0.02 | 4 (r/a)² |
+| Grid enhancement | a cage's outward wire against 1 + s/(2πr) of the field of the toroid it screens | first order in the spacing; 1 % at 128 wires |
+| Rim breakout | a ring standing off a toroid against the toroid alone | breaks out on the ring, at under half the top voltage |
 | Propagator Φ_σ(t), Γ_σ(t) | `scipy.linalg.expm` of the augmented matrix | 1e-12 rel |
 | Energy conservation | lossless circuit, float32 stepping | 1e-4 over 10^6 steps |
 | Foster step response | its own closed form Zth(t) = sum R (1 - exp(-t/tau)) | 1e-12 rel |
@@ -1355,6 +1386,12 @@ black, pylint; the ngspice executable for circuit cross-checks.
    the fault-arc literature and none fitted here, so a long burst loads the coil
    more lightly than a short one. It lands below the published coil loads and
    its length constants are not refitted; the scalar model stays the default.
+10. Top loads of several parts and of wire. Done; §3.1b. The top node carries a
+   list of coaxial toroids, spheres and wire cages, a cage's wire being one ring
+   of the charge solve whose surface field adds what stands across it, so a
+   breakout ring at the rim is a part like any other. The DRSSTC 3's second
+   toroid is back in its example, which moves the model away from the measured
+   resonance, [drsstc3.md](drsstc3.md).
 
 ### 7.1 Open
 
@@ -1363,6 +1400,9 @@ Each item is listed here and nowhere else in this roadmap.
 - **The arc-law channel.** §3.4f's length constants are the scalar model's and are not refitted to
   it, its time constant's coefficient is unverified against [34], and the batched stepper does not
   carry it.
+- **Electrodes off the axis.** §3.1b's parts are rings about the axis. A point to one side, a cage
+  of straight bars and a spiral are not, and a cage wire's field is the thin-wire limit, good
+  while the wire is thin beside its spacing and its ring.
 - **Sweeps on the batch.** `batch.performance`, `batch.spark`, `calibration.sweep` and
   `calibration.fit` step one design at a time.
 - **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch

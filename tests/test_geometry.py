@@ -7,7 +7,15 @@ import pytest
 
 from thirdlight import io
 from thirdlight.em.inductance import strip_radius
-from thirdlight.geometry import Design, Primary, Rings, Solenoid, Sphere, Toroid
+from thirdlight.geometry import (
+    Design,
+    Primary,
+    Rings,
+    Solenoid,
+    Sphere,
+    Toroid,
+    clearance,
+)
 
 EXAMPLE = "examples/sstc.yaml"
 
@@ -100,12 +108,12 @@ def test_top_loads_report_their_clearance_to_an_on_axis_point():
     """A point inside the toroid's hole clears its tube; one inside a sphere does not."""
     toroid = Toroid(major_radius=0.15, minor_radius=0.05, height=0.6)
     ball = Sphere(radius=0.10, height=0.60)
-    assert toroid.clearance(Sphere(0.01, 0.60)) == pytest.approx(0.15 - 0.05 - 0.01)
-    assert toroid.clearance(Sphere(0.01, 0.75)) == pytest.approx(
+    assert clearance(toroid, Sphere(0.01, 0.60)) == pytest.approx(0.15 - 0.05 - 0.01)
+    assert clearance(toroid, Sphere(0.01, 0.75)) == pytest.approx(
         np.hypot(0.15, 0.15) - 0.06
     )
-    assert ball.clearance(Sphere(0.01, 0.75)) == pytest.approx(0.15 - 0.10 - 0.01)
-    assert ball.clearance(Sphere(0.01, 0.66)) < 0.0
+    assert clearance(ball, Sphere(0.01, 0.75)) == pytest.approx(0.15 - 0.10 - 0.01)
+    assert clearance(ball, Sphere(0.01, 0.66)) < 0.0
 
 
 def test_breakout_point_joins_the_top_node_rings():

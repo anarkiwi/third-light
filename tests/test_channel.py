@@ -8,6 +8,7 @@ import pytest
 import yaml
 from scipy.integrate import solve_ivp
 
+from test_streamer import assert_ledger_closes
 from thirdlight.discharge import Growth, Tree
 from thirdlight.discharge.channel import State, TreeChannel
 from thirdlight.discharge.filament import (
@@ -330,9 +331,7 @@ def test_the_energy_ledger_closes_around_the_grown_channel(divisor, tol):
     admittance = model.admittance(result.resistance, result.channel)
     assert admittance.max() > 10.0 * model.floor
     assert np.mean(admittance > model.floor) > 0.2
-    stored = result.energy[-1] - result.energy[0]
-    residual = result.input_energy - result.dissipation - stored
-    assert abs(residual) < tol * abs(result.input_energy)
+    assert_ledger_closes(result, tol)
     assert np.all(np.diff(result.loss) >= 0.0)
     assert result.losses().total == pytest.approx(result.dissipation, rel=1e-12)
 

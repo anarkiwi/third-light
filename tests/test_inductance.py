@@ -8,6 +8,7 @@ from scipy.constants import mu_0
 from scipy.integrate import dblquad, quad
 from scipy.special import ellipe, ellipk
 
+from thirdlight.em import capacitance
 from thirdlight.em.inductance import (
     inductance_matrix,
     mutual_matrix,
@@ -171,12 +172,18 @@ def test_reduce_sections_block_sums():
     assert np.array_equal(reduced, [[10, 18], [42, 50]])
 
 
-def test_reduce_sections_rejects_bad_groups():
+@pytest.mark.parametrize(
+    "reduce", [reduce_sections, capacitance.reduce_sections], ids=["sum", "mean"]
+)
+def test_reduce_sections_rejects_bad_groups(reduce):
     matrix = np.zeros((4, 4))
     with pytest.raises(ValueError, match="does not index"):
-        reduce_sections(matrix, np.zeros(3, dtype=int))
+        reduce(matrix, np.zeros(3, dtype=int))
     with pytest.raises(ValueError, match="contiguous"):
-        reduce_sections(matrix, np.array([0, 1, 0, 1]))
+        reduce(matrix, np.array([0, 1, 0, 1]))
+
+
+def test_turn_groups_rejects_more_sections_than_turns():
     with pytest.raises(ValueError, match="sections must be"):
         turn_groups(4, 5)
 

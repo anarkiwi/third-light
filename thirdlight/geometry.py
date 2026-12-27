@@ -102,6 +102,18 @@ class Solenoid:
         )
 
 
+def _surface_rings(a, z, arc):
+    """Single-turn rings of a conducting surface cut into bands ``arc`` wide."""
+    sections = len(a)
+    return Rings(
+        a=a,
+        z=z,
+        n=np.ones(sections),
+        w=np.full(sections, arc),
+        rw=np.full(sections, 0.25 * arc),
+    )
+
+
 @dataclass(frozen=True)
 class Toroid:
     """Toroidal top load, discretised as rings around the minor circle."""
@@ -131,13 +143,10 @@ class Toroid:
     def discretise(self, sections):
         """Rings spaced uniformly in poloidal angle over the tube surface."""
         theta = 2.0 * np.pi * (np.arange(sections) + 0.5) / sections
-        arc = 2.0 * np.pi * self.minor_radius / sections
-        return Rings(
-            a=self.major_radius + self.minor_radius * np.cos(theta),
-            z=self.height + self.minor_radius * np.sin(theta),
-            n=np.ones(sections),
-            w=np.full(sections, arc),
-            rw=np.full(sections, 0.25 * arc),
+        return _surface_rings(
+            self.major_radius + self.minor_radius * np.cos(theta),
+            self.height + self.minor_radius * np.sin(theta),
+            2.0 * np.pi * self.minor_radius / sections,
         )
 
 
@@ -165,13 +174,10 @@ class Sphere:
     def discretise(self, sections):
         """Rings spaced uniformly in polar angle."""
         theta = np.pi * (np.arange(sections) + 0.5) / sections
-        arc = np.pi * self.radius / sections
-        return Rings(
-            a=self.radius * np.sin(theta),
-            z=self.height + self.radius * np.cos(theta),
-            n=np.ones(sections),
-            w=np.full(sections, arc),
-            rw=np.full(sections, 0.25 * arc),
+        return _surface_rings(
+            self.radius * np.sin(theta),
+            self.height + self.radius * np.cos(theta),
+            np.pi * self.radius / sections,
         )
 
 

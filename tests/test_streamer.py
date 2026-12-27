@@ -203,6 +203,13 @@ def test_a_seeded_channel_loads_the_resonator():
     assert hot.network.streamer[0] == streamer.resistance
 
 
+def assert_ledger_closes(result, tol):
+    """Bus energy in is dissipation plus the change in storage, to ``tol`` of the input."""
+    stored = result.energy[-1] - result.energy[0]
+    residual = result.input_energy - result.dissipation - stored
+    assert abs(residual) < tol * abs(result.input_energy)
+
+
 @pytest.mark.parametrize("divisor,tol", [(1, 1e-4), (4, 1e-5)])
 def test_the_energy_ledger_closes_around_the_streamer(divisor, tol):
     """Bus energy in equals dissipation plus storage, the channel included."""
@@ -211,9 +218,7 @@ def test_the_energy_ledger_closes_around_the_streamer(divisor, tol):
     result = machine.run(
         6e-6, step=machine.step / divisor, streamer=streamer, length0=0.05
     )
-    stored = result.energy[-1] - result.energy[0]
-    residual = result.input_energy - result.dissipation - stored
-    assert abs(residual) < tol * abs(result.input_energy)
+    assert_ledger_closes(result, tol)
 
 
 def test_a_capacitance_change_never_creates_energy():

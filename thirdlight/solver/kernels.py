@@ -93,24 +93,30 @@ def row(basis_re, basis_im, c, w_re, w_im, n, d):
 
 
 @source
+def _moved(lam_re, lam_im, y_re, y_im, ub_re, ub_im, s, series, i, d):
+    """Component ``i`` of e^(lam s) y + phi1(lam, s) ub of design ``d``, as a pair."""
+    z_re = lam_re[i, d] * s
+    z_im = lam_im[i, d] * s
+    exp_re, exp_im = cexp(z_re, z_im)
+    g_re, g_im = _coefficient(exp_re, exp_im, z_re, z_im, s, series)
+    return (
+        exp_re * y_re[i, d]
+        - exp_im * y_im[i, d]
+        + g_re * ub_re[i, d]
+        - g_im * ub_im[i, d],
+        exp_re * y_im[i, d]
+        + exp_im * y_re[i, d]
+        + g_re * ub_im[i, d]
+        + g_im * ub_re[i, d],
+    )
+
+
+@source
 def advance(lam_re, lam_im, y_re, y_im, ub_re, ub_im, s, series, out_re, out_im, n, d):
     """y(s) = e^(lam s) y + phi1(lam, s) ub of design ``d``, into ``out_re``/``out_im``."""
     for i in range(n):
-        z_re = lam_re[i, d] * s
-        z_im = lam_im[i, d] * s
-        exp_re, exp_im = cexp(z_re, z_im)
-        g_re, g_im = _coefficient(exp_re, exp_im, z_re, z_im, s, series)
-        out_re[i, d] = (
-            exp_re * y_re[i, d]
-            - exp_im * y_im[i, d]
-            + g_re * ub_re[i, d]
-            - g_im * ub_im[i, d]
-        )
-        out_im[i, d] = (
-            exp_re * y_im[i, d]
-            + exp_im * y_re[i, d]
-            + g_re * ub_im[i, d]
-            + g_im * ub_re[i, d]
+        out_re[i, d], out_im[i, d] = _moved(
+            lam_re, lam_im, y_re, y_im, ub_re, ub_im, s, series, i, d
         )
 
 
@@ -133,21 +139,8 @@ def value(lam_re, lam_im, w_re, w_im, y_re, y_im, ub_re, ub_im, s, series, n, d)
     """
     total = 0.0
     for i in range(n):
-        z_re = lam_re[i, d] * s
-        z_im = lam_im[i, d] * s
-        exp_re, exp_im = cexp(z_re, z_im)
-        g_re, g_im = _coefficient(exp_re, exp_im, z_re, z_im, s, series)
-        state_re = (
-            exp_re * y_re[i, d]
-            - exp_im * y_im[i, d]
-            + g_re * ub_re[i, d]
-            - g_im * ub_im[i, d]
-        )
-        state_im = (
-            exp_re * y_im[i, d]
-            + exp_im * y_re[i, d]
-            + g_re * ub_im[i, d]
-            + g_im * ub_re[i, d]
+        state_re, state_im = _moved(
+            lam_re, lam_im, y_re, y_im, ub_re, ub_im, s, series, i, d
         )
         total += w_re[i, d] * state_re - w_im[i, d] * state_im
     return total

@@ -20,7 +20,7 @@ Backend selection: `THIRDLIGHT_BACKEND=cuda|cpu`, default auto.
 ```python
 from thirdlight.geometry import Design
 from thirdlight.secondary import resonance, coupling
-from thirdlight.em.losses import quality_factor
+from thirdlight.em.losses import primary_resistance, quality_factor
 
 design = Design.from_yaml("examples/sstc.yaml")   # top_load parts and grounded ones: schema.md
 modes = resonance(design, modes=4)
@@ -28,6 +28,7 @@ modes.f              # resonant frequencies, Hz
 modes.v              # modal voltage profiles over modes.z
 coupling(design, modes)      # primary-to-mode k
 quality_factor(design, modes)  # unloaded Q
+primary_resistance(design.primary, modes.f[0])  # winding's AC ohms, tank.resistance's default
 ```
 
 ```python

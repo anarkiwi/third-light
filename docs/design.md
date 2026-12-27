@@ -873,6 +873,34 @@ carries the networks that produce a real one and passes it back in. It is one
 temperature for every fit, the junction the outer loop tracks, so a diode
 recovering at its own junction is evaluated at the IGBT's.
 
+### 3.5a The primary loop from its geometry
+
+`tank.resistance` was a number the user supplied. `losses.primary_resistance` computes the
+winding's own share at a frequency, and a tank given no resistance takes it, with its
+leads' and its capacitor's ESR, at the secondary's first mode. An explicit value always wins.
+
+Round conductor is §3.5's secondary treatment turn by turn: the isolated wire's skin ratio, and
+the exact cylinder's eddy loss in the field the other turns put across it, that field taken
+from the loops' closed form at the wire's centre. A turn's own curvature field is left out.
+
+A flat strap has no such closed form, its current crowding to the edges of the band. Its
+cross-section is cut into cells graded to an eighth of a skin depth at every face, each cell a
+ring with its own DC resistance and its inductance to every other from §3.1; the cells of a
+turn share its voltage and the turns share the current, and the loop's impedance is one complex
+solve, the volume filament method of Weeks et al. [38]. Skin effect, edge crowding and the
+turns' proximity all come out of that solve and none is a separate factor. Above the skin depth
+a strap carries 1.2 to 1.7 times the loss of its perimeter a skin depth thick, more the
+thinner it is.
+
+`tank.leads` is the pair of round conductors to the primary: μ0 l acosh(D/d)/π of inductance,
+added to `tank.wiring`, and a resistance by the same skin and proximity terms as a round turn's
+with its partner's field 1/(2πD).
+
+What this accounts for is the copper of the winding and its leads. Joints, the bridge's
+busbars, the capacitor's own leads and anything coupled to the primary are not in it, and on
+the DRSSTC 3 the winding comes to a third of the loop resistance its scope trace gives,
+[drsstc3.md](drsstc3.md).
+
 ### 3.6 Thermal networks and junction temperature
 
 The two forms of thermal impedance in circulation are one state space. A Cauer
@@ -1238,6 +1266,15 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Grounded Maxwell matrix | C with a grounded rail and with the primary grounded | positive definite; the gain over none positive semidefinite |
 | Grounding left off | the design with the options at their defaults against the design without them | bit for bit |
 | Lumped top capacitance | a mode's shift against half the added share of its energy, and the heavy limit | first order; the top node pinned |
+| Loop field | Smythe's closed form against the curl of the mutual inductance's potential, and the on-axis expansion | 1e-7 and 1e-6 rel |
+| Round primary, DC | `primary_resistance` at 1 mHz against ρl/A | 1e-9 rel |
+| Round turn, skin depth | one turn at 0.1 to 10 MHz against ρl/(πdδ) | above it, by under 1.5 δ/d |
+| Neighbour's field | a turn's neighbour on a growing loop against Ampere's 1/(2πp) | converging; 1e-3 at a 100 m loop |
+| Strap, DC | the filament solve at 1 mHz against ρ2π/(w ln(r_o/r_i)) | (t/a)² rel |
+| Strap, skin depth | R against √f, and against ρl/(δ × perimeter) | √f within 8 %; 1.1 to 2 times the perimeter value, more when thin |
+| Strap mesh | the solve at twice the cells | 1 % |
+| Leads | the pair's inductance against μ0 l ln(2D/d)/π well apart, and its resistance at DC | converging; 2ρl/A |
+| Tank default | a tank with no resistance against the winding, leads and ESR summed; with one given | exact; the given value |
 | Propagator Φ_σ(t), Γ_σ(t) | `scipy.linalg.expm` of the augmented matrix | 1e-12 rel |
 | Energy conservation | lossless circuit, float32 stepping | 1e-4 over 10^6 steps |
 | Foster step response | its own closed form Zth(t) = sum R (1 - exp(-t/tau)) | 1e-12 rel |
@@ -1416,6 +1453,11 @@ black, pylint; the ngspice executable for circuit cross-checks.
    held at ground enter the charge solve as rings with no node, the primary's
    turns among them on request, and a capacitance the geometry does not
    describe is added at the top node. All of it is off by default.
+12. The primary loop from its geometry. Done; §3.5a. The winding's AC resistance
+   at the driven frequency is computed, round wire by skin and proximity and a
+   strap by a filament solve of its cross-section, and is the default where a
+   tank names none; leads are a two-wire line. What the copper does not account
+   for is in §7.1.
 
 ### 7.1 Open
 
@@ -1429,6 +1471,9 @@ Each item is listed here and nowhere else in this roadmap.
   while the wire is thin beside its spacing and its ring.
 - **Grounded parts.** §3.1c's carry charge and no breakout test, so a strike rail that sparks
   first is not modelled, and they are rings about the axis like every other part.
+- **Primary loop loss.** §3.5a's default is the copper of the winding and its leads. Joints,
+  busbars and the capacitor's leads are not in it, and no published strap resistance was found
+  to check the filament solve against, which stands on its limits alone.
 - **Sweeps on the batch.** `batch.performance`, `batch.spark`, `calibration.sweep` and
   `calibration.fit` step one design at a time.
 - **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch
@@ -1501,3 +1546,4 @@ Each item is listed here and nowhere else in this roadmap.
 35. K. Ngamsanroaj, S. Premrudeepreechacharn, secondary arc modelling for single-pole reclosing, *Int. Conf. on Power Systems Transients*, 2009. https://www.ipstconf.org/papers/Proc_IPST2009/09IPST059.pdf
 36. M. Abasi, A. Rahmatifar, A. A. Ghadimi, review of arc fault parameters, modelling and software implementation, *Results in Engineering* 28, 107897, 2025.
 37. M. Kizilcay, P. La Seta, "Digital simulation of fault arcs in medium-voltage distribution networks," *Power Systems Computation Conference*, 2005.
+38. W. T. Weeks, L. L. Wu, M. F. McAllister, A. Singh, "Resistive and inductive skin effect in rectangular conductors," *IBM J. Res. Dev.* 23(6), 652–660, 1979. https://doi.org/10.1147/rd.236.0652

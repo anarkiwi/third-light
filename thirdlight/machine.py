@@ -59,6 +59,31 @@ def _driver(spec, frequency):
     )
 
 
+def _tank(spec, winding, primary, frequency):
+    """Tank of a ``tank`` mapping, its leads and its defaults resolved.
+
+    ``leads`` add their inductance to ``wiring``. A loop given no
+    ``resistance`` takes the winding's and the leads' own at ``frequency`` and
+    the capacitor's ESR, which is what the geometry accounts for and no more.
+    """
+    spec = dict(spec)
+    leads = spec.pop("leads", None)
+    leads = None if leads is None else losses.Leads(**leads)
+    if leads is not None:
+        spec["wiring"] = spec.get("wiring", 0.0) + leads.inductance
+    ratio = spec.pop("tune", None)
+    if ratio is not None:
+        loop = primary + spec.get("wiring", 0.0)
+        spec["capacitance"] = tune(loop, frequency, ratio)
+    if "resistance" not in spec:
+        esr = losses.capacitor_esr(
+            spec["capacitance"], frequency, spec.get("dissipation_factor", 0.0)
+        )
+        run = 0.0 if leads is None else leads.resistance(frequency)
+        spec["resistance"] = losses.primary_resistance(winding, frequency) + run + esr
+    return Tank(**spec)
+
+
 @dataclass(frozen=True)
 class Machine:  # pylint: disable=too-many-instance-attributes
     """A coil and its drive electronics, with the state space they form."""
@@ -164,11 +189,7 @@ class Machine:  # pylint: disable=too-many-instance-attributes
         rungs = secondary.ladder(design)
         eigen = secondary.eigenmodes(rungs, modes)
         primary = float(inductance.inductance_matrix(design.primary_rings()).sum())
-        ratio = tank.pop("tune", None)
-        if ratio is not None:
-            loop = primary + tank.get("wiring", 0.0)
-            tank["capacitance"] = tune(loop, eigen.f[0], ratio)
-        tank = Tank(**tank)
+        tank = _tank(tank, design.primary, primary, eigen.f[0])
         return cls(
             design=design,
             ladder=rungs,

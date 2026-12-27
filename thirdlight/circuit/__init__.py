@@ -3,10 +3,12 @@
 from thirdlight.circuit.devices import DIODE, IGBT, OPEN, Bridge, Switch, polarity
 from thirdlight.circuit.network import (
     Bus,
+    Joint,
     Network,
     Tank,
     from_design,
     from_modes,
+    join,
     tune,
     with_streamer,
 )
@@ -17,12 +19,14 @@ __all__ = [
     "OPEN",
     "Bridge",
     "Bus",
+    "Joint",
     "Network",
     "Switch",
     "Tank",
     "polarity",
     "from_design",
     "from_modes",
+    "join",
     "tune",
     "with_streamer",
 ]

@@ -933,6 +933,60 @@ A pair driven in antiphase bridges the sum of the two coils' reaches to ground,
 those being the settled lengths of §3.4: the gap sees the sum of the two terminal
 voltages, so each channel need only cover its own coil's reach.
 
+Two driven towers in the time domain are the two machines' own state spaces of
+§3.2 laid end to end, x = [x_a, x_b] and u = [u_a, u_b], with one branch between
+them. The Maxwell matrix less the towers' own mode-1 capacitances,
+
+    E = C - diag(c_a, c_b)
+
+is what standing beside one another adds to the two top nodes: the mutual
+capacitance -E_ab between them and a second-order rise in each own coefficient. It
+draws i = E dV/dt from the top nodes, V the two top potentials, each the sum of
+its tower's modal voltages. A top-node current forces every mode identically,
+§3.2, so every modal row of either tower gains -i / c_m. That puts dV/dt on both
+sides, and it is solved for once when the networks are joined:
+
+    dV/dt = (I + S E)^-1 J,   S = diag(sum_m 1/c_m)
+
+with J the rate each top would move at alone, the sum of its tower's modal rows.
+What is left is explicit, and one constant matrix on the uncoupled pair's rates:
+
+    dx/dt = (I + W K T) (A x + B u),   K = E (I + S E)^-1
+
+with T summing each tower's modal voltages into V and W putting -1/c_m on those
+rows, the same for every bridge state and touching no other row of either tower.
+The stored energy gains (1/2) V^T E V, and a join is refused where diag(1/S) + E
+is not positive definite, which is where that energy would be indefinite.
+
+With one mode a tower S is 1/c and dV/dt = C^-1 i = P i, the P of this section
+exactly: the cold pair rings at the split, and an identical pair moving together
+is, tower for tower, a lone machine on its branch capacitance c/(1 -+ c p12).
+With more, the higher modes meet the branch through the top node's own
+driving-point impedance, which is what the modal equivalents are the series
+Foster form of. Coupling charges instead, with sum_m c_m v_m read as the
+top-node charge, agrees for one mode and fails beyond it: c_m is 1/v_top^2 at
+unit modal energy and not the mode's electrode charge per volt, it grows without
+bound as a mode's top voltage falls, and the modes with the least to do with the
+top node would then carry the coupling.
+
+Each tower keeps its own bridge, so the stack of §3.2 is five by five, one
+propagator per pair of bridge states. The two drivers are independent state
+machines over the one interval loop: an interval runs to the earliest of either
+sequencer's next command, either interrupter's edge and either primary current's
+zero, and comparator crossings are handed to their sequencers earliest first, so
+a command that shortens the interval never precedes a crossing already taken. A
+lone machine is the one-bridge case of the same loop. A start polarity signs a
+driver's seed pulse and mirrors every command after it, the limiter's stop
+included, which starts a pair in antiphase or in phase; unlike interrupters are
+just the two drivers' own.
+
+A blocked bridge's return to conduction is tested where an interval starts and
+is not located inside one, and the limiter's sense advances by a rule of the
+interval; both are so in a lone run. A pair's intervals are cut by either
+tower's events, so a tower far from its neighbour repeats its lone run to
+rounding while its bridge is driven and to the step through a ring-down that
+re-enters conduction.
+
 ## 4. Package layout
 
 ```
@@ -950,7 +1004,7 @@ thirdlight/
   solver/          expm precompute, event stepping, CUDA and CPU kernels
   batch.py         design-space expansion, sweep runner, Optuna/scipy objective glue
   acoustics.py     thermoacoustic simple source, burst rendering, WAV output
-  pair.py          two coils side by side: electrode coupling and the coupled modes
+  pair.py          two coils side by side: electrode coupling, coupled modes, the driven pair
   io/              YAML design schema round trip, xarray/parquet output
   viz/             waveform, mode-shape, field, streamer and 3-D channel plots
 ```
@@ -1081,6 +1135,13 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Avoided crossing | sqrt(detune^2 + coupling^2) over a detune sweep at fixed coupling | second order in the coupling: 2e-6 at 0.002, 2e-4 at 0.02 |
 | Mode localisation | the participation ratio's 4/3 crossing against the locking criterion | agree outside 1e-3 of the threshold |
 | Pair symmetry and monotonicity | the split under a swap of the two coils; mutual capacitance and splitting against separation | 1e-12 rel; monotone |
+| Cold pair in the time domain | one charged top node ringing both towers, fitted on cosines at the split; a cold identical twin's sum and difference on the damped branches | 1e-9 of the peak; antiphase below |
+| Higher modes at the top node | an identical two-mode pair against the zeros of the top node's admittance with the branch capacitance on it | 1e-9 of the peak |
+| Pair symmetry reduction | an identical pair in antiphase and in phase against a lone machine on c/(1 -+ c p12) built by `from_modes`, a limiter ending the burst | 1e-9 at every bridge event |
+| Decoupled pair | unlike towers under unlike interrupters at a separation whose coupling is below rounding, each against its lone run | 1e-9 at every bridge event of its burst |
+| Pair energy | a lossless two-mode pair's stored energy, the branch included; a driven pair's bus energy against dissipation and storage | 1e-10; 1e-4, and 1e-5 at a quarter step, as a lone run |
+| Pair locking in the time domain | the peak share a cold tower takes from its neighbour against coupling^2 / (coupling^2 + detune^2), and 1/2 against the locking criterion | first order in the coupling |
+| Start polarity | the gate sequence and the limiter's stop under a mirrored script | exact |
 
 ## 6. Engineering constraints
 
@@ -1178,6 +1239,10 @@ black, pylint; the ngspice executable for circuit cross-checks.
    a pair is built at neither tower perturbs the other's own axisymmetric
    problem, and the detune and the coupling it reduces to are what say whether
    the two towers lock and how far the antiphase pair reaches.
+8. Two driven coils in the time domain. Done; §3.8. The pairing is one branch on
+   the two top nodes and no new integrator: the two machines' state spaces are
+   joined once, and the interval loop that steps a lone machine steps both
+   bridges under their own drivers. What a pair does not carry is in §7.1.
 
 ### 7.1 Open
 
@@ -1195,6 +1260,9 @@ Each item is listed here and nowhere else in this roadmap.
   circuit's own step count being what a finer channel costs. A batched one waits for a use.
 - **A spark whose load follows its voltage.** It is a study, [spark_load.md](spark_load.md), and
   not a channel model: some half cycles do not settle and no measured burst has tested it.
+- **Pairs.** No channel joins the two electrodes, a tower of a pair carries no streamer and its
+  breakout does not see its neighbour, and neither the thermal cycle nor the batched stepper takes
+  a pair.
 - **The coils' disagreements** with what was published are in [findings.md](findings.md).
 
 ## 8. Existing tools surveyed

@@ -45,15 +45,16 @@ def limited(base, limiter):
     return replace(base, driver=replace(base.driver, limiter=limiter))
 
 
-def sequencer(blanking=0.0):
-    """A sequencer mid-burst on its positive half cycle."""
+def sequencer(blanking=0.0, polarity=1):
+    """A sequencer mid-burst on the half cycle of its start polarity."""
     seq = GateSequencer(
         Driver(
             lead=PhaseLead(0.0),
             delay=DELAY,
             interrupter=Interrupter(on_time=1e-4, frequency=100.0),
             limiter=replace(KIT, blanking=blanking),
-        )
+        ),
+        polarity=polarity,
     )
     seq.burst(0.0, True)
     return seq
@@ -96,14 +97,15 @@ def test_the_sense_bleeds_down_without_current():
     assert held == pytest.approx(2.0 * math.exp(-1.0), rel=1e-4)
 
 
-def test_a_trip_waits_for_the_negative_going_crossing():
-    seq = sequencer()
+@pytest.mark.parametrize("polarity", [1, -1])
+def test_a_trip_waits_for_the_crossing_against_the_start_polarity(polarity):
+    seq = sequencer(polarity=polarity)
     seq.overcurrent(2.0e-5)
-    assert seq.gate == 1 and seq.enabled
-    seq.crossing(2.1e-5, -1)
-    assert seq.fire(2.1e-5) == 1
+    assert seq.gate == polarity and seq.enabled
+    seq.crossing(2.1e-5, -polarity)
+    assert seq.fire(2.1e-5) == polarity
     assert seq.fire(2.1e-5 + DELAY) == 0
-    seq.crossing(2.3e-5, 1)
+    seq.crossing(2.3e-5, polarity)
     assert seq.next_time() == math.inf
 
 

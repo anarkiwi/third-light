@@ -6,14 +6,30 @@ given against the resonance -- the tuned tank capacitance and the phase lead in
 degrees -- so a :class:`Machine` carries a built state space, ready to run.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+import numpy as np
 import yaml
 
 from thirdlight import secondary
-from thirdlight.circuit import Bridge, Bus, Network, Switch, Tank, from_modes, tune
+from thirdlight.circuit import (
+    Bridge,
+    Bus,
+    Mains,
+    Network,
+    Switch,
+    Tank,
+    from_modes,
+    tune,
+)
 from thirdlight.control import Driver, Interrupter, Limiter, Melody, PhaseLead, Ramp
-from thirdlight.discharge import ArcChannel, Streamer, TreeChannel, breakout
+from thirdlight.discharge import (
+    ArcChannel,
+    Streamer,
+    TreeChannel,
+    breakout,
+    calibration,
+)
 from thirdlight.em import inductance, losses
 from thirdlight.geometry import Design
 from thirdlight.solver.stepping import simulate
@@ -97,6 +113,34 @@ class Machine:  # pylint: disable=too-many-instance-attributes
     ladder: secondary.Ladder
     eigen: secondary.Modes
     thermal: Stack = Stack()
+    mains: Mains | None = None
+
+    def networked(self, bus=None, **loss):
+        """This machine on another bus, or with its winding loss re-evaluated.
+
+        ``loss`` goes to :func:`~thirdlight.em.losses.quality_factor`, a winding
+        ``temperature`` for one. The eigen-solve, the coupling and the primary
+        inductance are the geometry's and are read back off the network carried,
+        so a rebuild costs one resistance sweep and the assembly.
+        """
+        net = self.network
+        primary = float(net.inductances[0, 0]) - self.tank.wiring
+        bus = self.bus if bus is None else bus
+        network = from_modes(
+            self.eigen,
+            net.inductances[0, 1:] / np.sqrt(primary * self.eigen.l_m),
+            losses.quality_factor(self.design, self.eigen, **loss),
+            primary,
+            self.tank,
+            self.bridge,
+            bus,
+            net.loss_tangent,
+        )
+        return replace(self, bus=bus, network=network)
+
+    def draw(self, streamer=None, mains=None, **kwargs):
+        """What the settled machine draws from the wall; see :func:`calibration.mains_draw`."""
+        return calibration.mains_draw(self, streamer, mains or self.mains, **kwargs)
 
     def breakout(self, **air):
         """Breakout functional of the top-node electrode; see :mod:`thirdlight.discharge`."""
@@ -182,6 +226,7 @@ class Machine:  # pylint: disable=too-many-instance-attributes
         modes = spec.pop("modes", 2)
         tank = dict(spec.pop("tank"))
         bus = Bus(**spec.pop("bus", {}))
+        mains = spec.pop("mains", None)
         bridge, zth = _bridge(spec.pop("bridge"))
         thermal = Stack.from_dict(spec.pop("thermal", {}), **zth)
         driver = spec.pop("driver", {})
@@ -197,6 +242,7 @@ class Machine:  # pylint: disable=too-many-instance-attributes
             tank=tank,
             bridge=bridge,
             bus=bus,
+            mains=None if mains is None else Mains(**mains),
             thermal=thermal,
             driver=_driver(driver, eigen.f[0]),
             network=from_modes(

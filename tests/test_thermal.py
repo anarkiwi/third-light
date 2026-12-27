@@ -19,7 +19,6 @@ from thirdlight.em.losses import capacitor_esr
 from thirdlight.machine import Machine
 from thirdlight.solver import simulate
 from thirdlight.solver.stepping import Result
-from thirdlight.thermal.network import _retuned
 
 V_BUS = 340.0
 V_TEST = 600.0
@@ -709,7 +708,7 @@ def test_the_example_machine_runs_its_junction_up_where_the_ripple_matters():
 def test_a_retuned_machine_keeps_its_lead_inductance():
     """Moving the winding temperature rebuilds the damping and no inductance."""
     machine = small(tank={"tune": 1.0, "resistance": 0.05, "wiring": 1e-6})
-    warm = _retuned(machine, 80.0)
+    warm = machine.networked(temperature=80.0)
     np.testing.assert_allclose(
         warm.network.inductances, machine.network.inductances, rtol=1e-12
     )

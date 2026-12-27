@@ -10,9 +10,7 @@ from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
-from thirdlight.circuit import from_modes
 from thirdlight.discharge import calibration
-from thirdlight.em import losses
 from thirdlight.solver.propagator import Propagator
 from thirdlight.thermal.ledger import ledger
 
@@ -340,32 +338,6 @@ def steady(model, spans, joules, gap, rest=REST):
     )
 
 
-def _retuned(machine, temperature):
-    """The machine with its winding resistance re-evaluated at ``temperature``.
-
-    Only the modal Q moves; the eigen-solve, the coupling and the primary
-    inductance are the geometry's and are read back off the network the machine
-    carries, so a rebuild costs one resistance sweep and the assembly.
-    """
-    net = machine.network
-    primary = float(net.inductances[0, 0]) - machine.tank.wiring
-    return replace(
-        machine,
-        network=from_modes(
-            machine.eigen,
-            net.inductances[0, 1:] / np.sqrt(primary * machine.eigen.l_m),
-            losses.quality_factor(
-                machine.design, machine.eigen, temperature=temperature
-            ),
-            primary,
-            machine.tank,
-            machine.bridge,
-            machine.bus,
-            net.loss_tangent,
-        ),
-    )
-
-
 def _converged(before, after, ambient, rtol):
     """Whether a pass returned the temperatures it was run at, relative to ``rtol``."""
     return all(
@@ -405,7 +377,7 @@ def _settle(machine, streamer, count, passes, rtol, guess, rest, tail):
     hot = None if guess is None else dict.fromkeys(FEEDBACK, float(guess))
     start, settled, pairs = calibration.charged(machine), None, []
     for _ in range(passes):
-        tuned = machine if hot is None else _retuned(machine, hot["coil"])
+        tuned = machine if hot is None else machine.networked(temperature=hot["coil"])
         result = yield tuned, start.state, start.bus
         start = calibration.rest(
             machine, streamer, result.channel_state, result.bus_voltage[-1], tail

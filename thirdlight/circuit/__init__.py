@@ -1,6 +1,7 @@
 """Bridge, tank and the piecewise-linear primary/modal state-space builder."""
 
 from thirdlight.circuit.devices import DIODE, IGBT, OPEN, Bridge, Switch, polarity
+from thirdlight.circuit.mains import Draw, Mains
 from thirdlight.circuit.network import (
     Bus,
     Joint,
@@ -20,7 +21,9 @@ __all__ = [
     "OPEN",
     "Bridge",
     "Bus",
+    "Draw",
     "Joint",
+    "Mains",
     "Network",
     "Switch",
     "Tank",

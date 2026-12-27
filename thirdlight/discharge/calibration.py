@@ -10,6 +10,9 @@ from typing import NamedTuple
 
 import numpy as np
 from scipy.optimize import least_squares
+from tqdm import tqdm
+
+from thirdlight.circuit import Bus
 
 from thirdlight.solver import batched
 
@@ -122,6 +125,38 @@ def settle(machine, streamer, cycles=8, rtol=1e-3, rng=None):
             break
         start = after
     return result
+
+
+def mains_draw(machine, streamer, mains, samples=4, cycles=60, steps=2000):
+    """What a settled machine draws from the wall through ``mains``, as a ``Draw``.
+
+    A burst is far shorter than a mains cycle, so the bus sees it as an energy
+    taken at once: the settled burst's, on a stiff bus at each of ``samples``
+    voltages, and as the square of the voltage between them. The reservoir is
+    then marched through ``cycles`` mains cycles, after as many to settle.
+    """
+    if not machine.bus.reservoir or machine.driver.ramp is not None:
+        raise ValueError(
+            "a mains draw needs a bus reservoir and a flat bus to burst on"
+        )
+    stiff = machine.networked(bus=Bus())
+    volts = mains.open_bus * np.linspace(0.7, 1.0, samples)
+    held = (
+        replace(stiff, driver=replace(stiff.driver, bus=float(v)))
+        for v in tqdm(volts, desc="bus voltages")
+    )
+    joules = np.array(
+        [
+            (burst(m, None) if streamer is None else settle(m, streamer)).input_energy
+            for m in held
+        ]
+    )
+    fine = np.linspace(0.0, mains.open_bus, 256)
+    taken = fine**2 * np.interp(fine, volts, joules / volts**2)
+    rate = machine.driver.interrupter.frequency
+    return mains.draw(
+        machine.bus.capacitance, cycles, cycles, (rate, fine, taken), steps=steps
+    )
 
 
 def operating_point(machine, streamer, cycles=8, rtol=1e-3, rng=None):

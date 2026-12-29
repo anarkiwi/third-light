@@ -387,9 +387,16 @@ gateburner, since no one spelling types on both targets.
 
 The batched stepper carries the scalar channel of §3.4. The channel's capacitance is
 already quantised into levels, and a level moves one row of the state matrix, so
-packing diagonalises every switch state at every level up to a stated reach and the
+packing diagonalises every switch state at every level up to a reach and the
 kernel only changes which set it indexes. A run whose spark passes the reach is
-refused. The basis is therefore larger by the level count, which is logarithmic in the
+refused. Left unstated, the reach is the longest any of the designs can grow: the channel's
+equilibrium length at `Machine.voltage_ceiling`. A bridge of gain g on a bus V puts in at most
+gV|i_p|, and the primary current holds at least ½ L_s i_p² with L_s the primary's leakage
+inductance, so a burst of on time T from rest stores under (gVT)²/2L_s; all of it on the modal
+capacitances in phase is √(2E Σ 1/c_m) at the top. The bound holds for one burst from rest and
+is several times what a coil reaches, which costs levels and never a refused run.
+
+The basis is therefore larger by the level count, which is logarithmic in the
 reach over the immaterial length and inverse in the level tolerance: hundreds of
 levels, so an arc batch is chunked to far fewer designs than the figure above.
 
@@ -840,7 +847,7 @@ rest of the loop plus the tank capacitor's ESR, DF/(omega C) at the driven
 resonance, so the device differential, the capacitor and the loop separate
 analytically instead of being re-derived; the modal rows split the same way into
 the winding resistance and the series equivalent tan d/(omega c_m) of the
-former's dielectric conductance. The constant part of the device drop is the
+former's dielectric conductance, tan d the material's times §3.5b's share. The constant part of the device drop is the
 input column u[0] the run already recorded, so n_dev v0 |i_p| needs nothing
 either. Every weight is a function of the recorded bridge state alone, which
 makes the ledger a post-pass over a Result: IGBT and diode conduction, primary
@@ -921,6 +928,25 @@ What this accounts for is the copper of the winding and its leads. Joints, the b
 busbars, the capacitor's own leads and anything coupled to the primary are not in it, and on
 the DRSSTC 3 the winding comes to a third of the loop resistance its scope trace gives,
 [drsstc3.md](drsstc3.md).
+
+### 3.5b The former's share of the field
+
+A former's loss tangent is its material's, and only the field inside the material is lost in
+it. The share of a mode's electric energy that the former holds comes from the bound-charge
+solve of §3.1 without a field integral. At fixed charge an increase of permittivity lowers the
+stored energy by the energy density it acts on, dW = −½ ∫ dε E², so the energy inside the
+dielectric is −ε_r ∂W/∂ε_r, a quadratic form of the ring charges on the derivative of P. That
+derivative is one more solve against the matrix the polarisation already factors, since ε_r
+enters only through λ = (ε_r − 1)/(ε_r + 1).
+
+`former.loss_tangent` times that share is the loss tangent each mode's capacitance carries,
+where it used to be applied whole. As ε_r goes to one the share goes to the field energy of
+that volume of empty space, which is what a vanishing dielectric holds, and not to zero.
+
+The bound-charge solve assumes free charge lies outside the dielectric. A winding laid directly
+on its former sits on the boundary, where the band model's share moves by a tenth with the
+band count; standing off by more than a turn pitch it is resolved. The enamel and any coating
+on the wire are not modelled.
 
 ### 3.6 Thermal networks and junction temperature
 
@@ -1302,6 +1328,13 @@ black, pylint; the ngspice executable for circuit cross-checks.
 | Mains energy | the wall's energy against the bursts', the source's heat and the reservoir's change, bridge and doubler | 1e-3 rel |
 | Doubler | one current pulse a half cycle of alternating sign, and the bus above 1.5 times the peak | exact signs; pulses equal to 1e-2 |
 | Machine on the mains | each burst's energy against the stiff-bus bursts at the bus's least and greatest voltage | within them |
+| Former's share, shell | a dielectric shell round a charged sphere against its span of 1/r over ε_r, at ε_r from 1.0001 to 10 | first order in the bands; 5e-3 rel |
+| Former's share, embedded | a shell from 1.01 to 500 radii against the same | 1e-2 rel |
+| Former's share, slope | the share against ε_r v (∂C/∂ε_r) v by central difference of the whole ladder | 1e-6 rel |
+| Former's share, mesh | a tube standing off its winding at 96 and 384 bands | 5e-3 rel |
+| Former loss | the modal damping against tan δ times the share over ω c_m | 1e-12 rel |
+| Voltage ceiling | the peak top voltage of the example machines' bursts against `voltage_ceiling`, and its scaling in bus and on time | below it; linear in each |
+| Packed reach | the default against the longest design's equilibrium at its ceiling, an explicit one, and a machine with no interrupter | equal; overrides; the constant |
 | Propagator Φ_σ(t), Γ_σ(t) | `scipy.linalg.expm` of the augmented matrix | 1e-12 rel |
 | Energy conservation | lossless circuit, float32 stepping | 1e-4 over 10^6 steps |
 | Foster step response | its own closed form Zth(t) = sum R (1 - exp(-t/tau)) | 1e-12 rel |
@@ -1474,8 +1507,8 @@ black, pylint; the ngspice executable for circuit cross-checks.
    list of coaxial toroids, spheres and wire cages, a cage's wire being one ring
    of the charge solve whose surface field adds what stands across it, so a
    breakout ring at the rim is a part like any other. The DRSSTC 3's second
-   toroid is back in its example, which moves the model away from the measured
-   resonance, [drsstc3.md](drsstc3.md).
+   toroid stays out of its example until its height is known,
+   [drsstc3.md](drsstc3.md#cold-resonances).
 11. Grounded structure and a lumped top capacitance. Done; §3.1c. Conductors
    held at ground enter the charge solve as rings with no node, the primary's
    turns among them on request, and a capacitance the geometry does not
@@ -1491,6 +1524,10 @@ black, pylint; the ngspice executable for circuit cross-checks.
    mains current, real power, volt-amperes, power factor and bus ripple of a
    settled machine. On the DRSSTC 3 it draws more than was published,
    [drsstc3.md](drsstc3.md#at-the-wall).
+14. Dielectric loss from the field. Done; §3.5b. The former's share of each
+   mode's electric energy comes from the derivative of the potential matrix in
+   the permittivity, one more solve of the bound-charge system, so
+   `former.loss_tangent` is the material's. Wire insulation is in §7.1.
 
 ### 7.1 Open
 
@@ -1509,11 +1546,15 @@ Each item is listed here and nowhere else in this roadmap.
   to check the filament solve against, which stands on its limits alone.
 - **The mains.** §3.2b's source is a resistance with no inductance, a burst is an energy taken at
   once, and neither a ramped bus nor a pair is carried.
+- **Dielectric loss.** §3.5b's share is not mesh-independent for a winding laid directly on its
+  former, and the wire's enamel and coating hold field that no part of the model carries.
 - **Sweeps on the batch.** `batch.performance`, `batch.spark`, `calibration.sweep` and
   `calibration.fit` step one design at a time.
 - **Choosing the target.** It follows whether a GPU is present and not the batch size, and a batch
   is not split to fit memory.
-- **Packing** diagonalises on the host and dominates a short arc run.
+- **Packing** diagonalises on the host and dominates a short arc run. Its default reach bounds
+  one burst from rest; a train that pumps the secondary from burst to burst can pass it, and is
+  then refused and wants an explicit `reach`.
 - **Designs of unlike shape** are refused by the batch, not grouped.
 - **Grown channels.** The absolute fractal dimension, §3.4c, needs clusters an order of magnitude
   larger than a 60 s test and §3.4e's exponent rides on it. A bang reaches 106 to 189 segments on

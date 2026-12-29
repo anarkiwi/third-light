@@ -307,6 +307,25 @@ def bound_operators(rings, boundary, ground_plane=True, split=_SPLIT):
     )
 
 
+def _polarisation(rings, boundary, ground_plane, split):
+    """Correction to P at this permittivity, and its derivative in the permittivity.
+
+    With lam the bound-charge coefficient and D = 2 eps0 A the correction is
+    P_cb X, X = (I - lam D F_bb)^-1 lam D F_bc, and dX/dlam is
+    (I - lam D F_bb)^-1 D (F_bc + F_bb X); dlam/deps_r = 2 / (eps_r + 1)^2.
+    """
+    xp = array_namespace()
+    p_cb, f_bc, f_bb = (
+        xp.asarray(m) for m in bound_operators(rings, boundary, ground_plane, split)
+    )
+    lam = boundary.susceptibility
+    area = xp.asarray(2.0 * epsilon_0 * boundary.area)[:, None]
+    system = xp.eye(len(boundary)) - lam * area * f_bb
+    bound = xp.linalg.solve(system, lam * area * f_bc)
+    slope = xp.linalg.solve(system, area * (f_bc + f_bb @ bound))
+    return p_cb @ bound, p_cb @ slope * 2.0 / (boundary.permittivity + 1.0) ** 2
+
+
 def polarised_potential(p, rings, boundary, ground_plane=True, split=_SPLIT):
     """Potential coefficient matrix ``p`` corrected for a dielectric boundary.
 
@@ -315,10 +334,17 @@ def polarised_potential(p, rings, boundary, ground_plane=True, split=_SPLIT):
     matrix is symmetrised; the Cholesky downstream requires it.
     """
     xp = array_namespace()
-    p_cb, f_bc, f_bb = (
-        xp.asarray(m) for m in bound_operators(rings, boundary, ground_plane, split)
-    )
-    ga = xp.asarray(2.0 * epsilon_0 * boundary.susceptibility * boundary.area)[:, None]
-    correction = p_cb @ xp.linalg.solve(xp.eye(len(boundary)) - ga * f_bb, ga * f_bc)
-    effective = xp.asarray(p) + correction
+    effective = xp.asarray(p) + _polarisation(rings, boundary, ground_plane, split)[0]
     return asnumpy(0.5 * (effective + effective.T))
+
+
+def energy_share(charges, rings, boundary, ground_plane=True, split=_SPLIT):
+    """Twice the electric energy inside the dielectric, for each column of ring charges.
+
+    At fixed charge dW = -(1/2) integral of d(eps) E^2, so the energy the region
+    holds, (1/2) eps0 eps_r E^2 over its volume, is -eps_r dW/d(eps_r): a
+    quadratic form on the derivative of P, in the units of q P q, twice the whole.
+    """
+    slope = asnumpy(_polarisation(rings, boundary, ground_plane, split)[1])
+    charges = np.asarray(charges)
+    return -boundary.permittivity * np.einsum("im,ij,jm->m", charges, slope, charges)

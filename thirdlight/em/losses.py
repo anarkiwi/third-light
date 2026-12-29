@@ -14,7 +14,7 @@ from scipy.constants import mu_0
 from gateburner.kernels import host, source
 
 from thirdlight.backend import array_namespace
-from thirdlight.em import inductance, medhurst
+from thirdlight.em import dielectric, inductance, medhurst
 from thirdlight.em.elliptic import ellipke
 from thirdlight.geometry import Rings
 
@@ -387,6 +387,30 @@ def resonant_resistance(design, modes, mode=0, iterations=1, **kwargs):
 def capacitor_esr(capacitance, frequency, dissipation_factor):
     """Series resistance of a capacitor of dissipation factor DF: ESR = DF/(omega C)."""
     return dissipation_factor / (2.0 * math.pi * frequency * capacitance)
+
+
+def former_share(design, rungs, modes):
+    """Fraction of each mode's electric energy that the former's dielectric holds.
+
+    A mode of unit energy has v C v = 1, which :func:`~thirdlight.em.dielectric.energy_share`
+    of its ring charges is then a fraction of.
+    """
+    boundary = design.dielectric()
+    if boundary is None:
+        return np.zeros(len(modes))
+    charges = rungs.charge @ modes.v.T
+    return dielectric.energy_share(charges, rungs.rings, boundary, design.ground_plane)
+
+
+def former_loss(design, rungs, modes):
+    """Loss tangent each mode's capacitance carries for the former's material one.
+
+    The material's, weighted by :func:`former_share`: only the field inside the
+    dielectric is lost in it.
+    """
+    if design.former is None or design.former.loss_tangent == 0.0:
+        return 0.0
+    return design.former.loss_tangent * former_share(design, rungs, modes)
 
 
 def dielectric_conductance(capacitance, frequency, loss_tangent):

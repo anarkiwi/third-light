@@ -1,6 +1,6 @@
 """Pyramider, a single discharge of an off-line Tesla coil. See docs/pyramider.md.
 
-Run python examples/pyramider.py [cold|pulse|arc ...] to regenerate the tables.
+Run python examples/pyramider.py [cold|pulse|gate|arc ...] to regenerate the tables.
 """
 
 from dataclasses import replace
@@ -23,6 +23,9 @@ SPEC = Path(__file__).with_suffix(".yaml")
 FREQUENCY = 113e3
 CAPACITANCE = 22e-6
 CHARGE = 1000.0
+HIGH_CHARGE = 1200.0
+PART = 0.47e-6
+BANKS = (38 * PART, 40 * PART, 46 * PART, 47 * PART, 20e-6, CAPACITANCE)
 OMEGA = 2 * np.pi * FREQUENCY
 LOOP = 1 / (OMEGA**2 * CAPACITANCE)
 PULSE = 5 / FREQUENCY
@@ -144,16 +147,65 @@ def pulse(design):
         report(net, surface)
 
 
+def secondary_at_zero(shot, at):
+    """Energy in the secondary modes when primary current and mutual energy vanish."""
+    net = shot.network
+    states = shot.x[at]
+    return (
+        net.energy(states)
+        - 0.5 * net.capacitances[0] * net.voltages(states)[..., 0] ** 2
+    )
+
+
+def gate_window(shot):
+    """Indices bounding the diode interval at the first transfer maximum.
+
+    The unloaded shot starts in forward conduction with the gate held high.
+    The solver records each change of device at the current zero itself.
+    """
+    diode = shot.state == shot.network.index(1, -1.0)
+    edges = np.flatnonzero(np.diff(diode)) + 1
+    ends = edges[1::2]
+    energy = secondary_at_zero(shot, ends)
+    falling = np.flatnonzero(np.diff(energy) < 0)
+    if not falling.size:
+        raise ValueError("extend the discharge to bracket the first transfer maximum")
+    index = falling[0]
+    return edges[2 * index], ends[index]
+
+
+def gate(design):
+    """Estimate the gate width from the midpoint of a reverse-current interval."""
+    modes, _, strap = windings(design)
+    half = design.primary.band_width / 2
+    nominal = 46 * PART
+    cases = [(nominal, 0.0, 0.0)]
+    cases.extend((cap, 0.0, 0.0) for cap in sorted(BANKS) if cap != nominal)
+    cases.extend([(nominal, -half, 0.0), (nominal, half, 0.0), (nominal, 0.0, 1e-3)])
+    print("uF lift_mm mOhm IGBT_kA peak_us diode_us gate_us zero_us secondary_J")
+    for cap, lift, ohms in tqdm(cases, desc="Gate timing"):
+        net = network(design, modes, strap, cap, ohms, lift)
+        shot = discharge(net, HIGH_CHARGE, duration=2 * PULSE)
+        start, stop = gate_window(shot)
+        peak = shot.primary_current[:start].argmax()
+        begin, end = shot.t[[start, stop]] * 1e6
+        print(
+            f"{cap*1e6:5.2f} {lift*1e3:7.0f} {ohms*1e3:4.0f} "
+            f"{shot.primary_current[peak]/1e3:7.2f} {shot.t[peak]*1e6:7.2f} "
+            f"{begin:8.2f} {(begin+end)/2:7.2f} {end:7.2f} "
+            f"{secondary_at_zero(shot, stop):11.2f}"
+        )
+
+
 def arc(design):
     """Cold and seeded channels at 1,200 V for alternative bank populations."""
     modes, surface, strap = windings(design)
     channel = Streamer(surface, modes.f[0])
     print("   uF seed_mm     J  kW700  kW800    kV  max_m  peak_MW  channel_J  kW_arc")
-    banks = np.r_[np.array([38, 40, 46, 47]) * 0.47e-6, 20e-6, CAPACITANCE]
-    for cap in tqdm(banks, desc="Bank"):
+    for cap in tqdm(BANKS, desc="Bank"):
         net = network(design, modes, strap, cap)
         for seed in (0.0, channel.minimum):
-            shot = discharge(net, 1200.0, channel, seed, duration=1 / RATE)
+            shot = discharge(net, HIGH_CHARGE, channel, seed, duration=1 / RATE)
             active = shot.length > 0
             joules = shot.channel_energies[active[:-1]].sum()
             peak = shot.streamer_power.max(where=active, initial=0.0)
@@ -167,6 +219,6 @@ def arc(design):
 
 
 if __name__ == "__main__":
-    studies = {"cold": cold, "pulse": pulse, "arc": arc}
+    studies = {"cold": cold, "pulse": pulse, "gate": gate, "arc": arc}
     for study in chosen(__doc__, studies).study:
         studies[study](Design.from_yaml(SPEC))

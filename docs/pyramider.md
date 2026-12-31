@@ -5,8 +5,13 @@ A 22 µF bank needs **90.17 nH for the entire primary loop** to resonate at
 about 80 nH of that. A change of just 10 mm in its estimated diameter can use
 up almost all the remaining inductance.
 
+At 1,200 V the estimated 46-capacitor bank gives **18.3 kA peak IGBT
+current** and a **23.3 µs gate pulse** in the unloaded model. The
+[gate timing](#gate-timing-at-1200-v) depends strongly on where the primary
+sits inside the secondary.
+
 Run `python examples/pyramider.py` for all tables or select `cold` for geometry,
-`pulse` for the 1 kV discharge or `arc` for the 1,200 V banks and channels.
+`pulse` for the 1 kV discharge, `gate` for timing or `arc` for channel growth.
 [The YAML](../examples/pyramider.yaml) loads with `Design.from_yaml`.
 [The script](../examples/pyramider.py) supplies the initial charge and switch.
 
@@ -126,14 +131,7 @@ show discharges. The precharge during those shots and the local geometry
 where the arc starts would help resolve the difference. The voltages above
 are unloaded estimates. These inputs do not establish a spark length.
 
-## Arc length and power at 1,200 V
-
-[Victoria University of Wellington](https://www.wgtn.ac.nz/news/victorious/2013/spring-2013/victorious-spring-2013.pdf#page=2)
-reports two-metre arcs. The report gives neither the bank voltage for those
-arcs nor a measured maximum. The following comparison assumes 1,200 V
-across the tank immediately before firing.
-
-### How many capacitors?
+## How many capacitors?
 
 Herd describes about 40 in parallel, varying with tuning. The photos show
 different populations. Counting the white cylinders from left to right on
@@ -153,11 +151,87 @@ do not establish the population and the far face is partly hidden.
 Matching faces would give 38 or 46 parts. A 47th part would bring the
 nominal bank to 22.09 µF. No photo establishes that exact count.
 
-### With and without an existing channel
+## Gate timing at 1,200 V
+
+Run `python examples/pyramider.py gate`. The reference case assumes 46 parts
+in parallel (21.62 µF), the same 90.17 nH loop and a coupling coefficient
+of 0.161. Time starts when the switch first conducts. The isolated lossless
+estimate is `V √(C/L) = 18.58 kA`. The coupled model gives a forward peak
+of **18.28 kA** at the 2.14 µs sample. The solver locates current zeros
+between samples.
+
+The gate receives one pulse. Forward current flows through the IGBT and
+reverse current through its antiparallel diode. As described in
+[Steve Conner's OLTC FAQ](https://scopeboy.com/tesla/oltcfaq10.html),
+the gate can go low during diode conduction so the transistor need not
+interrupt forward current. The diode continues to conduct until current
+returns to zero.
+
+| Time from first conduction, µs | Conducting device | Signed peak, kA |
+|---:|---|---:|
+| 0–4.31 | IGBT | +18.28 |
+| 4.31–8.63 | Diode | −17.35 |
+| 8.63–12.94 | IGBT | +15.34 |
+| 12.94–17.23 | Diode | −12.19 |
+| 17.23–21.41 | IGBT | +8.35 |
+| **21.41–25.18** | **Diode** | **−4.67** |
+
+### Choosing the interval
+
+The script holds the gate high for ten nominal periods to compare possible
+turn-off times without feedback. At each diode current zero the primary
+magnetic energy and mutual energy vanish. Subtracting the tank capacitor's
+`½ C V²` from total stored energy leaves the energy in the secondary modes.
+The first four diode returns give 3.76, 10.88, **14.82** and 14.01 J.
+The first maximum therefore occurs at the third return, 25.18 µs, with
+95.2% of the initial 15.57 J in the secondary.
+
+The **23.30 µs** pulse ends halfway through that diode interval, giving
+equal timing margin to either crossing. With an ideal switch, any falling
+edge inside the interval gives the same current up to the return. The two
+lowest coupled frequencies, 105.24 and 123.76 kHz, put the half-beat near
+27 µs. Waiting that long with the gate high would let the IGBT conduct
+again at 25.18 µs.
+
+### Sensitivity to the bank and primary position
+
+Each row varies one input from the first. Lift is relative to the first
+secondary turn. The added resistance applies to both conducting devices.
+The last column gives secondary energy at the end of the diode interval.
+
+| Bank, µF | Lift, mm | Switch, mΩ | Peak IGBT, kA | Diode interval, µs | Gate width, µs | Secondary, J |
+|---:|---:|---:|---:|---:|---:|---:|
+| **21.62** | 0 | 0 | **18.28** | **21.41–25.18** | **23.30** | **14.82** |
+| 17.86 | 0 | 0 | 16.61 | 19.15–22.75 | 20.95 | 8.93 |
+| 18.80 | 0 | 0 | 17.05 | 19.63–23.27 | 21.45 | 10.68 |
+| 20.00 | 0 | 0 | 17.58 | 20.29–23.87 | 22.08 | 12.79 |
+| 22.00 | 0 | 0 | 18.45 | 21.67–25.58 | 23.62 | 15.15 |
+| 22.09 | 0 | 0 | 18.48 | 21.73–25.67 | 23.70 | 15.23 |
+| 21.62 | −95 | 0 | 18.49 | 55.77–59.31 | 57.54 | 14.05 |
+| 21.62 | +95 | 0 | 18.02 | 12.52–15.85 | 14.18 | 15.12 |
+| 21.62 | 0 | 1 | 18.07 | 21.40–25.02 | 23.21 | 12.89 |
+
+The 38-part bank has already returned to forward conduction at 23.30 µs.
+Moving the primary by half its width changes the estimated pulse width
+even more. The photographs leave both quantities uncertain.
+
+These estimates describe the unloaded waveform up to the selected current
+zero. The calculation omits gate-driver delays, transistor switching
+dynamics, diode recovery and any subsequent diode conduction. Establishing
+a hardware setting would require the actual module ratings and measured
+gate and primary current waveforms under load.
+
+## Arc length and power at 1,200 V
+
+[Victoria University of Wellington](https://www.wgtn.ac.nz/news/victorious/2013/spring-2013/victorious-spring-2013.pdf#page=2)
+reports two-metre arcs. The report gives neither the bank voltage for those
+arcs nor a measured maximum. The following comparison assumes 1,200 V
+across the tank immediately before firing.
 
 The model keeps the 90.17 nH loop fixed, so changing the bank changes both
-stored energy and tuning. The switch is ideal and held closed, with no
-recharge. Each simulation covers 1.25 ms, one interval at 800 shots/s.
+stored energy and tuning. This separate comparison holds the ideal switch
+closed for the full 1.25 ms between shots at 800 shots/s, with no recharge.
+It does not apply the gate widths above.
 The smooth sphere starts **no channel** from cold in any row. At 22 µF it
 reaches 867 kV with the streamer's minimum branch present.
 

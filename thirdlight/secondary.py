@@ -168,10 +168,20 @@ def coupling(design, modes):
     M_m = sqrt(l_m) phi.i_m, phi being the per-section flux per unit primary
     current; sqrt(l_m) cancels in k_m = M_m / sqrt(L_p l_m).
     """
-    turns = design.secondary.discretise()
     primary = design.primary_rings()
+    return ring_coupling(
+        design.secondary, modes, primary, inductance.inductance_matrix(primary).sum()
+    )
+
+
+def ring_coupling(winding, modes, primary, self_inductance):
+    """Modal coupling for primary rings weighted by their current per loop ampere.
+
+    Use the winding inductance alone for a tank whose wiring is added separately.
+    """
+    turns = winding.discretise()
     groups = inductance.turn_groups(len(turns), modes.v.shape[1])
     flux = np.bincount(
         groups, weights=inductance.mutual_matrix(primary, turns).sum(axis=0)
     )
-    return modes.i @ flux / math.sqrt(inductance.inductance_matrix(primary).sum())
+    return modes.i @ flux / math.sqrt(self_inductance)

@@ -186,6 +186,7 @@ docker build --target lint -t tl-lint . && docker run --rm tl-lint
 - [docs/findings.md](docs/findings.md): what the studies support, what they leave open and what would settle it.
 - [docs/microbrute.md](docs/microbrute.md): case study of a commercial DRSSTC kit from its published documents.
 - [docs/drsstc3.md](docs/drsstc3.md): case study of a 2 m spark DRSSTC against its builder's measurements.
+- [docs/pyramider.md](docs/pyramider.md) covers the single-shot discharge of Pyramider, a water-cooled off-line Tesla coil.
 - [docs/spark_load.md](docs/spark_load.md): the electrical load of a spark, simulated and compared with measurements.
 
 ## License

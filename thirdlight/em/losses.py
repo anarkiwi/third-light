@@ -6,7 +6,7 @@ Butterworth's R(1 + F + u G (d/c)^2) for a long solenoid, at his u = pi^2.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.constants import mu_0
@@ -250,8 +250,12 @@ def _graded(extent, depth, resolution):
     return 0.5 * extent * (1.0 - np.cos(math.pi * np.arange(count + 1) / count))
 
 
-def _band_turns(primary, frequency, rho, resolution):
-    """Impedance of each turn of a strap primary, by filaments of its cross-section.
+def strap_impedance(primary, frequency, rho=None, resolution=1.0):
+    """Series impedance in ohms and in-phase filament currents of a strap primary.
+
+    The returned rings carry the in-phase current per ampere in their turn
+    weights, scaled by each turn's fraction for mutual inductance calculations.
+    The impedance includes both current components.
 
     The section is cut into cells graded to the skin depth at every face, each
     a ring with its own resistance and its inductance to all the others; the
@@ -260,8 +264,9 @@ def _band_turns(primary, frequency, rho, resolution):
     one linear solve, the volume filament method of Weeks et al.
     """
     if primary.band_thickness <= 0.0:
-        raise ValueError("a strap's resistance needs its band_thickness")
+        raise ValueError("a strap's impedance needs its band_thickness")
     turns = primary.discretise()
+    rho = resistivity() if rho is None else rho
     depth = skin_depth(frequency, rho)
     across = _graded(primary.band_thickness, depth, resolution)
     along = _graded(primary.band_width, depth, resolution)
@@ -285,8 +290,10 @@ def _band_turns(primary, frequency, rho, resolution):
         rho * 2.0 * math.pi * cells.a / np.tile(dr * dz, len(turns))
     )
     member = np.repeat(np.eye(len(turns)), r.size, axis=0)
-    admittance = member.T @ np.linalg.solve(impedance, member)
-    return turns.n * np.linalg.solve(admittance, np.ones(len(turns), complex))
+    response = np.linalg.solve(impedance, member)
+    voltage = np.linalg.solve(member.T @ response, np.ones(len(turns), complex))
+    weights = (response @ voltage).real * np.repeat(turns.n, r.size)
+    return complex(turns.n @ voltage), replace(cells, n=weights)
 
 
 def primary_resistance(primary, frequency, rho=None, resolution=1.0, **kwargs):
@@ -298,7 +305,7 @@ def primary_resistance(primary, frequency, rho=None, resolution=1.0, **kwargs):
     """
     rho = resistivity(**kwargs) if rho is None else rho
     if primary.band_width > 0.0:
-        return float(_band_turns(primary, frequency, rho, resolution).real.sum())
+        return strap_impedance(primary, frequency, rho, resolution)[0].real
     return float(_round_turns(primary, frequency, rho).sum())
 
 

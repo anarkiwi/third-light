@@ -37,7 +37,9 @@ def test_snorkel_fits_inside_the_winding_and_leaves_room_for_the_feed(coil):
 
 def test_energy_comes_only_from_the_tank_and_leaves_as_heat(coil):
     net = pyramider.network(*coil, resistance=1e-3)
-    times, states = pyramider.discharge(net)
+    shot = pyramider.discharge(net)
+    assert np.all(shot.gate == 1) and shot.input_energy == 0
+    times, states = shot.t, shot.x
     stored = net.energy(states)
     assert np.count_nonzero(states[0]) == 1
     assert net.voltages(states[0])[0] == -1000.0
@@ -71,3 +73,17 @@ def test_tables_show_the_split_and_first_transfer(coil, capsys):
     )
     assert lower["k1"] < nominal["k1"] < higher["k1"]
     assert lossy["kV"] < nominal["kV"] and lossy["switch_J"] > 0
+
+
+def test_a_seeded_channel_draws_its_power_from_the_shot(coil, capsys):
+    design, _, _ = coil
+    pyramider.arc(design)
+    rows = np.genfromtxt(capsys.readouterr().out.splitlines(), names=True)
+    cold, seeded = rows[rows["seed_mm"] == 0], rows[rows["seed_mm"] > 0]
+    assert np.all(cold["max_m"] == 0)
+    assert np.all(seeded["max_m"] > seeded["seed_mm"] / 1e3)
+    assert np.all(seeded["kV"] < cold["kV"])
+    assert np.all(seeded["kW_arc"] < seeded["kW800"])
+    assert np.all(seeded["kW_arc"] > 0)
+    assert np.all(seeded["peak_MW"] * 1e3 > seeded["kW_arc"])
+    assert seeded["kW800"][-1] == pytest.approx(12.672, abs=0.005)

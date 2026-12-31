@@ -5,8 +5,8 @@ A 22 µF bank needs **90.17 nH for the entire primary loop** to resonate at
 about 80 nH of that. A change of just 10 mm in its estimated diameter can use
 up almost all the remaining inductance.
 
-Run `python examples/pyramider.py` for both tables of cold calculations and the
-single-shot simulation. Pass `cold` or `pulse` to run either part.
+Run `python examples/pyramider.py` for all tables or select `cold` for geometry,
+`pulse` for the 1 kV discharge or `arc` for the 1,200 V banks and channels.
 [The YAML](../examples/pyramider.yaml) loads with `Design.from_yaml`.
 [The script](../examples/pyramider.py) supplies the initial charge and switch.
 
@@ -102,11 +102,11 @@ unknown and omitted.
 
 | Bank, µF | Lift, mm | Switch, mΩ | k₁ | Lowest pair, kHz | Peak primary, kA | Peak top, kV | Time of top peak, µs | Peak field / onset |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 22 | 0 | 0 | 0.161 | 104.8 / 123.2 | 15.37 | 723 | 28.45 | 0.807 |
-| 20 | 0 | 0 | 0.161 | 107.0 / 126.6 | 14.65 | 660 | 27.86 | 0.736 |
-| 22 | −95 | 0 | 0.074 | 109.1 / 117.4 | 15.55 | 629 | 41.97 | 0.699 |
-| 22 | +95 | 0 | 0.250 | 100.9 / 129.9 | 15.15 | 710 | 19.50 | 0.791 |
-| 22 | 0 | 1 | 0.161 | 104.8 / 123.2 | 15.19 | 669 | 24.13 | 0.747 |
+| 22 | 0 | 0 | 0.161 | 104.8 / 123.2 | 15.37 | 723 | 28.48 | 0.807 |
+| 20 | 0 | 0 | 0.161 | 107.0 / 126.6 | 14.65 | 660 | 27.87 | 0.736 |
+| 22 | −95 | 0 | 0.074 | 109.1 / 117.4 | 15.55 | 629 | 41.98 | 0.699 |
+| 22 | +95 | 0 | 0.250 | 100.9 / 129.9 | 15.15 | 710 | 19.48 | 0.791 |
+| 22 | 0 | 1 | 0.161 | 104.8 / 123.2 | 15.19 | 669 | 24.15 | 0.747 |
 
 Coupling splits the resonance. The first row's 18.4 kHz separation gives
 a half beat of 27.2 µs, close to the voltage peak. Moving the turn down
@@ -125,3 +125,64 @@ gives at most 81% of onset in these runs. [The photographs](https://www.adime.de
 show discharges. The precharge during those shots and the local geometry
 where the arc starts would help resolve the difference. The voltages above
 are unloaded estimates. These inputs do not establish a spark length.
+
+## Arc length and power at 1,200 V
+
+[Victoria University of Wellington](https://www.wgtn.ac.nz/news/victorious/2013/spring-2013/victorious-spring-2013.pdf#page=2)
+reports two-metre arcs. The report gives neither the bank voltage for those
+arcs nor a measured maximum. The following comparison assumes 1,200 V
+across the tank immediately before firing.
+
+### How many capacitors?
+
+Herd describes about 40 in parallel, varying with tuning. The photos show
+different populations. Counting the white cylinders from left to right on
+the visible face gives the following estimates.
+
+| Photograph from the build log | Occupied positions by column | Visible face |
+|---|---|---:|
+| [Air-cooled assembly][air] | 6 + 6 + 6 + 1 | 19 |
+| [Bucket and radiator][bucket] | Three apparently full columns and one with a gap, viewed obliquely | about 23 |
+| [Water reservoir][water] | 5 + 6 + 6 + 2 | 19 |
+
+The [close-up][detail] shows 2000 VDC and part of a code ending in 7K-F.
+The markings, case proportions and six bodies across the 190 mm plate
+are consistent with the [CDE 940C20P47K-F](https://www.cde.com/resources/catalogs/940C.pdf#page=3),
+0.47 µF, 32 mm by 46 mm. The identification is tentative. Studs alone
+do not establish the population and the far face is partly hidden.
+Matching faces would give 38 or 46 parts. A 47th part would bring the
+nominal bank to 22.09 µF. No photo establishes that exact count.
+
+### With and without an existing channel
+
+The model keeps the 90.17 nH loop fixed, so changing the bank changes both
+stored energy and tuning. The switch is ideal and held closed, with no
+recharge. Each simulation covers 1.25 ms, one interval at 800 shots/s.
+The smooth sphere starts **no channel** from cold in any row. At 22 µF it
+reaches 867 kV with the streamer's minimum branch present.
+
+The table assumes a channel already exists at firing. Its initial length
+is the [scalar streamer's](../thirdlight/discharge/streamer.py) minimum
+resolved length, 5.72 mm. This tests how far it could grow once initiated.
+The model uses the default 50 kΩ and 4.92 pF/m. The peaks of length and
+instantaneous resistive power can occur at different times.
+
+| Bank | µF | J/shot | Tank kW at 700–800/s | Peak length, m | Peak channel, MW | Channel J/shot | Mean channel kW at 800/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 38 parts | 17.86 | 12.86 | 9.00–10.29 | 1.53 | 0.282 | 8.27 | 6.62 |
+| 40 parts | 18.80 | 13.54 | 9.48–10.83 | 1.63 | 0.361 | 9.48 | 7.59 |
+| Build estimate | 20.00 | 14.40 | 10.08–11.52 | 1.75 | 0.430 | 10.90 | 8.72 |
+| 46 parts | 21.62 | 15.57 | 10.90–12.45 | 1.95 | 0.650 | 12.52 | 10.01 |
+| Supplied estimate | 22.00 | 15.84 | 11.09–12.67 | 1.99 | 0.707 | 12.86 | 10.28 |
+| 47 parts | 22.09 | 15.90 | 11.13–12.72 | 2.00 | 0.716 | 12.95 | 10.36 |
+
+Tank power is initial energy times rate. Mean channel power divides the
+integral of resistive heating by the shot interval. Both assume identical
+shots. These runs omit switch loss, quenching, charge recovery and channel
+history between shots. The agreement near 2 m depends on the seed and load
+law. It cannot identify the installed bank or the actual mains draw.
+
+[air]: https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgqjOcR4Y5rNWdDuGYoYfdFUyohUwLP_BaFyrUuKACUWII0naCSQvTiKWiUvyI66af-Aca_6DOQbmJVF7056_hobyGa38S5GCHiht7lBGZNL9ZBRFHzjLuxzSpv5mw5UCVWTiFZMtjhUwo/s0/IMG_0638.jpg
+[bucket]: https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjUND7nGAvlinL0jGFO_kHhwrBcH0DknnOeOHsYvWxgvleE8_NxZucIUvFFtRZsjxo3L3NmecI9P3sirC9mVKF1jNLzui-mxM2DICwMpkbG04Q0IkZ2MtOK-QJOJBq4_bFah2vKye2IIss/s0/IMG_1165.JPG
+[water]: https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjkBBeDIKc0Yc2GTu0uPZVRmSlNDq3DJEkAAmHiAXRxMcNVxrCPGCmKLwhnAPXKFJb_GR6kpUiassWIUp2yFKAopEhlPoFNqiaoIMKlFnn1_10Ww9OdtaEy6xYZXI_26sPhKpb2eICdSsQ/s0/IMG_1171.JPG
+[detail]: https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEg8BKGCC7w7liPnn8UwSei2f3FDVo3770eMbQZo_jGqqp1nMfJcJTEtm3csIAZfjFDIxYlpH5PfAnL_kYfgrItWP4PTtDqhPftYbu6lOVFm8LkB5pz578idg_gNBouXdemX03P-oPKXtCo/s0/poolofblood.jpg

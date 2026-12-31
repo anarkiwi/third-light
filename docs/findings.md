@@ -1,8 +1,7 @@
 # Findings
 
 What the studies of real coils support, and what they leave open. Each line links to the
-page with its numbers, inputs and sources. Neither coil was measured for this project: the
-comparisons are with what their builders and makers published.
+page with its numbers, inputs and sources. The comparisons use published measurements.
 
 ## Supported by measurements
 
@@ -23,6 +22,13 @@ the coils: [microbrute](microbrute.md#check-against-ngspice).
 | Default spark load, 50 kohm and 5 pF per 40 in | matched by one builder on one coil; a simulated 1.8 m spark in full conduction is nearer 30 pF, so it may be too light for large coils | [spark_load](spark_load.md#the-load-on-a-coil) |
 | Arc length, 18 in on the microBrute and 2.0 to 2.3 m on the DRSSTC 3 unlimited | near the 15 to 20 in claimed and the 1.8 to 2.1 m published, but it follows the spark's assumed constants | [microbrute](microbrute.md#spread-over-the-assumptions), [drsstc3](drsstc3.md#high-power) |
 | microBrute gate delay, 0.27 us | added up from datasheets, for a transformer wound by hand | [microbrute](microbrute.md#the-gate-path) |
+
+## Inferred from tuning
+
+[Pyramider](pyramider.md) needs about 90 nH in the complete primary loop if its
+22 µF bank is tuned to the 113 kHz secondary. The estimated 150 mm internal
+turn accounts for about 80 nH. The secondary turn count follows from the same
+frequency and the photographed proportions.
 
 ## Not explained
 

@@ -1,0 +1,20 @@
+# Pyramider OLTC, estimated geometry in metres. See docs/pyramider.md.
+secondary:
+  radius: 0.125
+  length: 1.0
+  turns: 939              # inferred from the loaded resonance
+  wire_diameter: 0.0009
+  base: 0.50
+primary:
+  inner_radius: 0.075
+  turns: 1
+  base: 0.50
+  band_width: 0.190
+  band_thickness: 0.0016
+top_load:
+  kind: sphere
+  radius: 0.30
+  height: 1.91
+ground_plane: true
+sections: 160
+top_load_sections: 32

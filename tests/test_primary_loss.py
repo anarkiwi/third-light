@@ -126,6 +126,28 @@ def test_a_strap_at_skin_depth_scales_as_a_surface_and_crowds_at_its_edges(
     assert 1.1 < excess < (2.0 if width > thickness else 1.4)
 
 
+def test_a_thin_square_turn_at_low_frequency_has_the_square_s_geometric_mean_distance():
+    """Uniform current in a square of side b gives GMD = b exp((ln 2 + pi)/3 - 25/12)."""
+    radius, side, frequency = 0.15, 0.001, 10.0
+    gmd = side * math.exp((math.log(2.0) + math.pi) / 3.0 - 25.0 / 12.0)
+    expected = mu_0 * radius * (math.log(8.0 * radius / gmd) - 2.0)
+    impedance, _ = losses.strap_impedance(
+        strap(side, side, radius=radius), frequency, resolution=8.0
+    )
+    assert impedance.imag / (2.0 * math.pi * frequency) == pytest.approx(
+        expected, rel=0.01
+    )
+
+
+def test_strap_currents_crowd_both_edges_and_sum_to_the_turn_fraction():
+    coil = strap(0.025, 0.001, turns=0.75)
+    _, cells = losses.strap_impedance(coil, 1e5)
+    assert cells.n.sum() == pytest.approx(coil.turns)
+    outer = np.abs(cells.z) > 0.25 * coil.band_width
+    assert cells.n[outer].sum() > cells.n[~outer].sum()
+    assert cells.n @ cells.z == pytest.approx(0.0, abs=1e-12)
+
+
 def test_the_strap_s_mesh_has_converged_to_a_percent():
     for coil in (strap(0.025, 0.001), strap(0.005, 0.005)):
         coarse = losses.primary_resistance(coil, 1e5)

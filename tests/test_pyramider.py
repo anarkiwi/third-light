@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from scipy.integrate import simpson
+from scipy.integrate import simpson, solve_ivp
 
 import pyramider
 from thirdlight import secondary
@@ -73,6 +73,44 @@ def test_tables_show_the_split_and_first_transfer(coil, capsys):
     )
     assert lower["k1"] < nominal["k1"] < higher["k1"]
     assert lossy["kV"] < nominal["kV"] and lossy["switch_J"] > 0
+
+
+def test_gate_window_ends_at_first_energy_maximum_among_diode_returns(coil, capsys):
+    """With equal switch and diode resistances the whole shot has one state matrix."""
+    net = pyramider.network(*coil, capacitance=46 * 0.47e-6)
+    shot = pyramider.discharge(net, 1200.0)
+    matrix = net.a[net.index(1, 1.0)]
+    reference = solve_ivp(
+        lambda t, x: matrix @ x,
+        (0.0, shot.t[-1]),
+        shot.x[0],
+        events=lambda t, x: x[0],
+        method="DOP853",
+        rtol=1e-10,
+        atol=1e-12,
+    )
+    zeros = reference.t_events[0]
+    returns = reference.y_events[0][::2]
+    energy = 0.5 * (
+        net.currents(returns)[:, 1:] ** 2 @ net.inductances.diagonal()[1:]
+        + net.voltages(returns)[:, 1:] ** 2 @ net.capacitances[1:]
+    )
+    peak = energy.argmax()
+    assert peak == 3
+    start, end = pyramider.gate_window(shot)
+    window = zeros[2 * peak - 1 : 2 * peak + 1]
+    assert shot.t[[start, end]] == pytest.approx(window, abs=1e-12)
+    assert np.all(shot.primary_current[start + 1 : end] < 0)
+    with pytest.raises(ValueError):
+        pyramider.gate_window(pyramider.discharge(net, duration=zeros[2 * peak + 1]))
+    pyramider.gate(coil[0])
+    rows = np.genfromtxt(capsys.readouterr().out.splitlines(), names=True)
+    assert rows["uF"][0] == pytest.approx(46 * 0.47)
+    assert rows["secondary_J"][0] == pytest.approx(energy[peak], abs=0.005)
+    assert rows["gate_us"][0] == pytest.approx(window.mean() * 1e6, abs=0.005)
+    assert np.all(rows["peak_us"] < rows["diode_us"])
+    assert np.all(rows["diode_us"] < rows["gate_us"])
+    assert np.all(rows["gate_us"] < rows["zero_us"])
 
 
 def test_a_seeded_channel_draws_its_power_from_the_shot(coil, capsys):
